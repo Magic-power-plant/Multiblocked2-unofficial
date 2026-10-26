@@ -25,7 +25,9 @@ import lombok.Setter;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.ChemicalTags;
+import mekanism.api.chemical.attribute.ChemicalAttributeValidator;
 import mekanism.api.chemical.gas.GasStack;
+import mekanism.api.chemical.gas.attribute.GasAttributes;
 import mekanism.api.chemical.infuse.InfusionStack;
 import mekanism.api.chemical.pigment.PigmentStack;
 import mekanism.api.chemical.slurry.SlurryStack;
@@ -63,6 +65,11 @@ public abstract class ChemicalTankCapabilityTraitDefinition<CHEMICAL extends Che
             ChemicalTags<CHEMICAL> chemicalTags) {
         this.recipeCapability = recipeCapability;
         this.chemicalFilterSettings = new ChemicalFilterSettings<>(chemicalTags, recipeCapability);
+    }
+
+    /** Attributes accepted by newly created tanks, in addition to the chemical filter. */
+    public ChemicalAttributeValidator getChemicalAttributeValidator() {
+        return ChemicalAttributeValidator.DEFAULT;
     }
 
     @Override
@@ -112,8 +119,21 @@ public abstract class ChemicalTankCapabilityTraitDefinition<CHEMICAL extends Che
 
     @LDLRegister(name = "mek_gas_container", group = "trait", modID = "mekanism")
     public static class Gas extends ChemicalTankCapabilityTraitDefinition<mekanism.api.chemical.gas.Gas, GasStack> {
+        private static final ChemicalAttributeValidator RADIOACTIVE_GASES = ChemicalAttributeValidator.create(GasAttributes.Radiation.class);
+
+        @Getter
+        @Setter
+        @Configurable(name = "config.definition.trait.mek_gas_container.allow_radioactive_gases",
+                tips = "config.definition.trait.mek_gas_container.allow_radioactive_gases.tooltip")
+        private boolean allowRadioactiveGases;
+
         public Gas() {
             super(MekanismChemicalRecipeCapability.CAP_GAS, ChemicalTags.GAS);
+        }
+
+        @Override
+        public ChemicalAttributeValidator getChemicalAttributeValidator() {
+            return allowRadioactiveGases ? RADIOACTIVE_GASES : super.getChemicalAttributeValidator();
         }
 
         @Override

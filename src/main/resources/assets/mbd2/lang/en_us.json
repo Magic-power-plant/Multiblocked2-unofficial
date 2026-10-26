@@ -607,6 +607,8 @@
   "config.definition.trait.gtm_energy_container.fancy_renderer": "Fancy GTM Energy Container Renderer",
   "config.definition.trait.gtm_energy_container.fancy_renderer.tooltip": "Allow you render stored energy in the world. (e.g. Energy Container).",
   "config.definition.trait.mek_gas_container.name": "Mek Gas Container",
+  "config.definition.trait.mek_gas_container.allow_radioactive_gases": "Allow Radioactive Gases",
+  "config.definition.trait.mek_gas_container.allow_radioactive_gases.tooltip": "Allow storing, transferring and processing radioactive gases such as nuclear waste, plutonium and polonium. Chemical filters still apply. Disabled by default.",
   "config.definition.trait.mek_infuse_container.name": "Mek Infusion Container",
   "config.definition.trait.mek_pigment_container.name": "Mek Pigment Container",
   "config.definition.trait.mek_slurry_container.name": "Mek Slurry Container",

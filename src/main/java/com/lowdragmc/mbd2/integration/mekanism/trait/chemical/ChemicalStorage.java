@@ -84,7 +84,9 @@ public abstract class ChemicalStorage<CHEMICAL extends Chemical<CHEMICAL>, STACK
         @Override
         public Gas copy() {
             var copied = new Gas(getCapacity(), validator, attributeValidator);
-            copied.setStack(getStack());
+            // Existing contents may have been loaded after radioactive gas support was disabled.
+            // Preserve them for simulation and extraction; insertion still uses the current validator.
+            copied.setStackUnchecked(getStack());
             return copied;
         }
 

@@ -606,6 +606,8 @@
   "config.definition.trait.gtm_energy_container.fancy_renderer": "能量存储渲染器",
   "config.definition.trait.gtm_energy_container.fancy_renderer.tooltip": "允许你在世界中渲染存储的能量。",
   "config.definition.trait.mek_gas_container.name": "通用机械 - 气体",
+  "config.definition.trait.mek_gas_container.allow_radioactive_gases": "允许放射性气体",
+  "config.definition.trait.mek_gas_container.allow_radioactive_gases.tooltip": "允许存储、传输和处理核废料、钚、钋等放射性气体，仍需满足气体过滤条件。默认关闭。",
   "config.definition.trait.mek_infuse_container.name": "通用机械 - 灌注类型",
   "config.definition.trait.mek_pigment_container.name": "通用机械 - 颜料",
   "config.definition.trait.mek_slurry_container.name": "通用机械 - 浆液",
