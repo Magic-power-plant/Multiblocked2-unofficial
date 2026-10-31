@@ -235,9 +235,15 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         var targets = snapshotRecipeTypes(recipeTypes);
         if (targets.isEmpty()) return;
 
+        var reservedIds = new HashSet<ResourceLocation>();
+        rawRecipes.values().forEach(entries -> reservedIds.addAll(entries.keySet()));
+        var scopedBuiltins = scopeBuiltinRecipeIds(targets, reservedIds);
+
         var context = new ProxyLoadContext(traversalPolicy);
         for (var target : targets) {
             target.proxyRecipes.clear();
+            target.builtinRecipes.clear();
+            target.builtinRecipes.putAll(scopedBuiltins.getOrDefault(target, Map.of()));
             var targetRecipes = rawRecipes.computeIfAbsent(target, type -> new HashMap<>());
             target.builtinRecipes.values().forEach(recipe -> putRuntimeRecipe(targetRecipes, recipe));
             for (var sourceType : target.uniqueProxyRecipeTypes()) {
@@ -267,6 +273,69 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
      */
     public void onRecipeManagerLoaded(Map<RecipeType<?>, Map<ResourceLocation, Recipe<?>>> rawRecipes) {
         onRecipeManagerLoaded(rawRecipes, List.of(this));
+    }
+
+    /**
+     * Makes builtin recipe ids unique across all MBD recipe types before they
+     * enter a global recipe-name table.
+     *
+     * <p>Different recipe types may legitimately use the same builtin id, such
+     * as the editor's legacy {@code minecraft:unique_id} default. A global table
+     * can hold only one entry for such an id, so leaving the collision intact
+     * drops one type's recipe and makes matching machines stay idle. Colliding
+     * ids are rewritten as {@code <type namespace>:<type path>/<old path>};
+     * unique ids are left untouched.</p>
+     *
+     * @param targets recipe types whose builtin recipes should be resolved
+     * @param reservedIds ids already occupied elsewhere in the target table
+     * @return resolved builtin recipes keyed by recipe type, in stable order
+     */
+    private static Map<MBDRecipeType, Map<ResourceLocation, MBDRecipe>> scopeBuiltinRecipeIds(
+            List<? extends MBDRecipeType> targets,
+            Collection<ResourceLocation> reservedIds) {
+        var idCounts = new HashMap<ResourceLocation, Integer>();
+        for (var target : targets) {
+            for (var recipe : target.builtinRecipes.values()) {
+                idCounts.merge(recipe.getId(), 1, Integer::sum);
+            }
+        }
+
+        var reserved = new HashSet<>(reservedIds);
+        // Repeated reload passes can already contain the current builtin ids.
+        // Do not treat those as external collisions or every reload would keep
+        // appending a new numeric suffix.
+        reserved.removeAll(idCounts.keySet());
+        var resolved = new LinkedHashMap<MBDRecipeType, Map<ResourceLocation, MBDRecipe>>();
+        for (var target : targets) {
+            var recipes = new LinkedHashMap<ResourceLocation, MBDRecipe>();
+            for (var recipe : target.builtinRecipes.values()) {
+                var runtimeRecipe = recipe;
+                boolean collision = idCounts.getOrDefault(recipe.getId(), 0) > 1
+                        || reserved.contains(recipe.getId());
+                if (collision) {
+                    var scopedId = uniqueBuiltinRecipeId(target, recipe.getId(), reserved);
+                    runtimeRecipe = recipe.copy(scopedId);
+                    runtimeRecipe.recipeType = target;
+                }
+                recipes.put(runtimeRecipe.getId(), runtimeRecipe);
+                reserved.add(runtimeRecipe.getId());
+            }
+            resolved.put(target, recipes);
+        }
+        return resolved;
+    }
+
+    private static ResourceLocation uniqueBuiltinRecipeId(MBDRecipeType target,
+                                                         ResourceLocation original,
+                                                         Set<ResourceLocation> reserved) {
+        var typeId = target.getRegistryName();
+        var basePath = typeId.getPath() + "/" + original.getPath();
+        var candidate = ResourceLocation.fromNamespaceAndPath(typeId.getNamespace(), basePath);
+        int suffix = 1;
+        while (reserved.contains(candidate)) {
+            candidate = ResourceLocation.fromNamespaceAndPath(typeId.getNamespace(), basePath + "_" + suffix++);
+        }
+        return candidate;
     }
 
     /**
@@ -303,9 +372,12 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         var targets = snapshotRecipeTypes(recipeTypes);
         if (targets.isEmpty()) return;
 
+        var scopedBuiltins = scopeBuiltinRecipeIds(targets, recipesByName.keySet());
         var context = new ProxyLoadContext(traversalPolicy);
         for (var target : targets) {
             target.proxyRecipes.clear();
+            target.builtinRecipes.clear();
+            target.builtinRecipes.putAll(scopedBuiltins.getOrDefault(target, Map.of()));
             target.builtinRecipes.values().forEach(recipe -> putRuntimeRecipe(recipesByName, recipe));
             for (var sourceType : target.uniqueProxyRecipeTypes()) {
                 target.proxyRecipes.put(sourceType, new ArrayList<>());

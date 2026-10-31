@@ -1,7 +1,10 @@
 package com.lowdragmc.mbd2.integration.mekanism;
 
+import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
+import com.lowdragmc.lowdraglib.jei.IngredientIO;
 import com.lowdragmc.mbd2.XeiTestBootstrap;
 import com.lowdragmc.mbd2.api.capability.recipe.IO;
+import com.lowdragmc.mbd2.api.recipe.content.Content;
 import com.lowdragmc.mbd2.integration.mekanism.trait.chemical.ChemicalTankCapabilityTrait;
 import com.lowdragmc.mbd2.integration.mekanism.trait.chemical.ChemicalTankCapabilityTraitDefinition;
 import mekanism.api.Action;
@@ -178,6 +181,31 @@ class GasTankRadiationTest {
         assertEquals(100, trait.getCapContent(IO.IN).insertChemical(new GasStack(radioactiveGas, 100), Action.EXECUTE).getAmount());
         assertEquals(100, trait.getCapContent(IO.OUT).extractChemical(100, Action.EXECUTE).getAmount());
         assertTrue(trait.isEmpty());
+    }
+
+    @Test
+    void xeiPreviewAndBoundWidgetsRetainRadioactiveGas() {
+        var ingredient = MekanismChemicalRecipeCapability.CAP_GAS.createIngredient(radioactiveGas, 100);
+
+        var preview = assertInstanceOf(WidgetGroup.class,
+                MekanismChemicalRecipeCapability.CAP_GAS.createPreviewWidget(ingredient));
+        var previewTanks = preview.getWidgetsByType(ChemicalTankWidget.Gas.class);
+        assertEquals(1, previewTanks.size());
+        var previewTank = previewTanks.get(0);
+        assertNotNull(previewTank.getChemicalHandler());
+        assertEquals(radioactiveGas, previewTank.getChemicalHandler().getChemicalInTank(0).getType());
+        assertEquals(100, previewTank.getChemicalHandler().getChemicalInTank(0).getAmount());
+
+        var bound = assertInstanceOf(ChemicalTankWidget.Gas.class,
+                MekanismChemicalRecipeCapability.CAP_GAS.createXEITemplate());
+        var content = new Content(ingredient, false, 1f, 0f);
+        MekanismChemicalRecipeCapability.CAP_GAS.bindXEIWidget(bound, content, IngredientIO.INPUT);
+        assertNotNull(bound.getChemicalHandler());
+        assertEquals(radioactiveGas, bound.getChemicalHandler().getChemicalInTank(0).getType());
+        bound.setClientSideWidget();
+        assertNotNull(bound.lastChemicalInTank);
+        assertEquals(radioactiveGas, bound.lastChemicalInTank.getType());
+        assertEquals(100, bound.lastChemicalInTank.getAmount());
     }
 
     private static ChemicalTankCapabilityTraitDefinition.Gas definition(boolean allowRadiation) {

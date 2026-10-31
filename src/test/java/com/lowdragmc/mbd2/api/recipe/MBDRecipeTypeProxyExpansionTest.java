@@ -115,6 +115,55 @@ class MBDRecipeTypeProxyExpansionTest {
     }
 
     @Test
+    void duplicateBuiltinIdsAreScopedToTheirRecipeTypes() {
+        var gasType = type("builtin_gas");
+        var testType = type("builtin_test");
+        var sharedId = ResourceLocation.fromNamespaceAndPath("minecraft", "unique_id");
+        var gasRecipe = recipe(gasType, sharedId);
+        var testRecipe = recipe(testType, sharedId);
+        gasType.getBuiltinRecipes().put(sharedId, gasRecipe);
+        testType.getBuiltinRecipes().put(sharedId, testRecipe);
+
+        Map<RecipeType<?>, Map<ResourceLocation, Recipe<?>>> recipes = new LinkedHashMap<>();
+        MBDRecipeType.onRecipeManagerLoaded(recipes, List.of(gasType, testType));
+
+        var gasRuntimeId = id("builtin_gas/unique_id");
+        var testRuntimeId = id("builtin_test/unique_id");
+        assertNotNull(recipes.get(gasType).get(gasRuntimeId));
+        assertNotNull(recipes.get(testType).get(testRuntimeId));
+        assertEquals(gasType, ((MBDRecipe) recipes.get(gasType).get(gasRuntimeId)).recipeType);
+        assertEquals(testType, ((MBDRecipe) recipes.get(testType).get(testRuntimeId)).recipeType);
+        assertEquals(sharedId, gasRecipe.getId());
+        assertEquals(sharedId, testRecipe.getId());
+        assertEquals(1, gasType.getBuiltinRecipes().size());
+        assertEquals(1, testType.getBuiltinRecipes().size());
+        assertNotNull(gasType.getBuiltinRecipes().get(gasRuntimeId));
+        assertNotNull(testType.getBuiltinRecipes().get(testRuntimeId));
+
+        // Reload passes can observe their own generated ids; scoping must stay stable.
+        MBDRecipeType.onRecipeManagerLoaded(recipes, List.of(gasType, testType));
+        assertNotNull(recipes.get(gasType).get(gasRuntimeId));
+        assertNotNull(recipes.get(testType).get(testRuntimeId));
+        assertNotNull(gasType.getBuiltinRecipes().get(gasRuntimeId));
+        assertNotNull(testType.getBuiltinRecipes().get(testRuntimeId));
+    }
+
+    @Test
+    void duplicateBuiltinIdsAreScopedInKubeJsTable() {
+        var gasType = type("kjs_builtin_gas");
+        var testType = type("kjs_builtin_test");
+        var sharedId = ResourceLocation.fromNamespaceAndPath("minecraft", "unique_id");
+        gasType.getBuiltinRecipes().put(sharedId, recipe(gasType, sharedId));
+        testType.getBuiltinRecipes().put(sharedId, recipe(testType, sharedId));
+        Map<ResourceLocation, Recipe<?>> recipes = new LinkedHashMap<>();
+
+        MBDRecipeType.onRecipeManagerLoadedKjs(recipes, List.of(gasType, testType));
+
+        assertNotNull(recipes.get(id("kjs_builtin_gas/unique_id")));
+        assertNotNull(recipes.get(id("kjs_builtin_test/unique_id")));
+    }
+
+    @Test
     void kubeJsTraversalPolicyIsScopedToReceivingRecipeType() {
         var sourceType = type("kjs_target_scoped_source");
         var first = new ProxyTestRecipeType(id("kjs_target_scoped_first"), sourceType);

@@ -200,7 +200,7 @@ public class MekanismChemicalRecipeCapability<CHEMICAL extends Chemical<CHEMICAL
         var previewGroup = new WidgetGroup(0, 0, 18, 18);
         var tankWidget = createTankWidget.get();
         var stack = getDisplayStack(of(content));
-        if (stack != null && tankBuilder.create(stack.getAmount(), null) instanceof IChemicalHandler handler) {
+        if (stack != null && tankBuilder.createAllValid(stack.getAmount(), null) instanceof IChemicalHandler handler) {
             handler.insertChemical(stack, Action.EXECUTE);
             tankWidget.setChemicalTank(handler, 0);
         }
@@ -223,7 +223,7 @@ public class MekanismChemicalRecipeCapability<CHEMICAL extends Chemical<CHEMICAL
         if (widget instanceof ChemicalTankWidget tankWidget) {
             var ingredient = of(content.content);
             var stack = getDisplayStack(ingredient);
-            if (stack != null && tankBuilder.create(stack.getAmount(), null) instanceof IChemicalHandler handler) {
+            if (stack != null && tankBuilder.createAllValid(stack.getAmount(), null) instanceof IChemicalHandler handler) {
                 handler.insertChemical(stack, Action.EXECUTE);
                 tankWidget.setChemicalTank(handler, 0);
             }
