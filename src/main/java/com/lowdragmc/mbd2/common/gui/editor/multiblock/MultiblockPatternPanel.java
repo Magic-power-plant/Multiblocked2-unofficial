@@ -29,7 +29,6 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.datafixers.util.Either;
 import lombok.Getter;
-import lombok.val;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
@@ -54,6 +53,7 @@ import java.util.*;
  * This is client-editor state and is expected to run on the UI/render thread only.</p>
  */
 public class MultiblockPatternPanel extends WidgetGroup {
+    private static final int FULL_PREVIEW_CELL_LIMIT = 32_768;
     public static String COPY_TAG = "mb_predicates";
     @Getter
     protected final MachineEditor editor;
@@ -70,6 +70,7 @@ public class MultiblockPatternPanel extends WidgetGroup {
     private boolean isSelected;
     @Getter
     private int visibleLayer = -1;
+    private BlockPos controllerPos;
     private final Set<Vector3i> selectedBlocks = new HashSet<>();
 
     /**
@@ -91,7 +92,7 @@ public class MultiblockPatternPanel extends WidgetGroup {
         scene.createScene(level = new TrackedDummyWorld());
         scene.setAfterWorldRender(this::renderAfterWorld);
         scene.useCacheBuffer();
-        reloadScene(true, false);
+        resetPatternPreview();
         prepareButtonGroup();
         buttonGroup.setSize(new Size(Math.max(0, buttonGroup.widgets.size() * 25 - 5), 20));
         buttonGroup.setSelfPosition(new Position(this.getSize().width - buttonGroup.getSize().width - 25, 25));
@@ -130,8 +131,7 @@ public class MultiblockPatternPanel extends WidgetGroup {
      * <p>Controller placeholders are rendered as the fake machine block with the stored
      * facing. Other cells render the first available candidate from their predicate list,
      * filtered by controller-facing constraints. When a visible layer is active, only cells
-     * on that layer are added to the scene, but the rendered-core set still tracks every
-     * non-null placeholder position for hit testing.</p>
+     * on that layer are added to the scene and its hit-test set.</p>
      *
      * @param clearSelected whether to clear current selected cells before rebuilding
      * @param keepZoom      whether to restore the previous scene zoom after changing rendered
@@ -141,38 +141,20 @@ public class MultiblockPatternPanel extends WidgetGroup {
         this.level.clear();
         if (clearSelected) clearSelectedBlocks();
         var holders = project.getBlockPlaceholders();
-        var positions = new HashSet<BlockPos>();
-        var controllerFace = Direction.NORTH;
-        for (int x = 0; x < holders.length; x++) {
-            for (int y = 0; y < holders[x].length; y++) {
-                for (int z = 0; z < holders[x][y].length; z++) {
-                    var holder = holders[x][y][z];
-                    if (holder != null && holder.isController()) {
-                        controllerFace = holder.getFacing();
-                    }
-                }
-            }
-        }
-        for (int x = 0; x < holders.length; x++) {
-            for (int y = 0; y < holders[x].length; y++) {
-                for (int z = 0; z < holders[x][y].length; z++) {
+        var positions = new ArrayList<BlockPos>();
+        var controllerFace = controllerPos == null ? Direction.NORTH :
+                holders[controllerPos.getX()][controllerPos.getY()][controllerPos.getZ()].getFacing();
+        var axis = project.getLayerAxis();
+        boolean sliceX = visibleLayer >= 0 && axis == Direction.Axis.X;
+        boolean sliceY = visibleLayer >= 0 && axis == Direction.Axis.Y;
+        boolean sliceZ = visibleLayer >= 0 && axis == Direction.Axis.Z;
+        for (int x = sliceX ? visibleLayer : 0; x < (sliceX ? visibleLayer + 1 : holders.length); x++) {
+            for (int y = sliceY ? visibleLayer : 0; y < (sliceY ? visibleLayer + 1 : holders[x].length); y++) {
+                for (int z = sliceZ ? visibleLayer : 0; z < (sliceZ ? visibleLayer + 1 : holders[x][y].length); z++) {
                     var holder = holders[x][y][z];
                     if (holder != null) {
-                        val pos = new BlockPos(x, y, z);
+                        var pos = new BlockPos(x, y, z);
                         positions.add(pos);
-                        if (visibleLayer >= 0) {
-                            switch (project.getLayerAxis()) {
-                                case X -> {
-                                    if (x != visibleLayer) continue;
-                                }
-                                case Y -> {
-                                    if (y != visibleLayer) continue;
-                                }
-                                case Z -> {
-                                    if (z != visibleLayer) continue;
-                                }
-                            }
-                        }
                         if (holder.isController()) {
                             MBDRegistries.FAKE_MACHINE().blockProperties().rotationState().property.ifPresent(property ->
                                     this.level.addBlock(pos, BlockInfo.fromBlockState(MBDRegistries.FAKE_MACHINE()
@@ -186,9 +168,8 @@ public class MultiblockPatternPanel extends WidgetGroup {
                                 }
                             });
                         } else {
-                            var finalControllerFace = controllerFace;
                             holder.getPredicates().stream().map(holder.predicateResource::getResource).filter(Objects::nonNull)
-                                    .filter(predicate -> !predicate.controllerFront.isEnable() || predicate.controllerFront.getValue() == finalControllerFace)
+                                    .filter(predicate -> !predicate.controllerFront.isEnable() || predicate.controllerFront.getValue() == controllerFace)
                                     .findAny().ifPresent(predicate -> {
                                         if (predicate.candidates == null) return;
                                         var blockInfo = Arrays.stream(predicate.candidates.get()).findAny();
@@ -241,12 +222,14 @@ public class MultiblockPatternPanel extends WidgetGroup {
         public void buildConfigurator(ConfiguratorGroup father) {
             var placeholders = selectedBlocks.stream().map(pos -> project.getBlockPlaceholders()[pos.x][pos.y][pos.z]).toList();
             var intersection = new LinkedList<>(placeholders.get(0).getPredicates());
-            Runnable notifyUpdate = () -> placeholders.forEach(holder -> {
-                var predicates = holder.getPredicates();
-                predicates.clear();
-                predicates.addAll(intersection);
+            Runnable notifyUpdate = () -> {
+                placeholders.forEach(holder -> {
+                    var predicates = holder.getPredicates();
+                    predicates.clear();
+                    predicates.addAll(intersection);
+                });
                 reloadScene(false, true);
-            });
+            };
             for (var placeholder : placeholders) {
                 intersection.retainAll(placeholder.getPredicates());
             }
@@ -317,17 +300,48 @@ public class MultiblockPatternPanel extends WidgetGroup {
      *                     {@code -1} to show the entire pattern
      */
     public void setVisibleLayer(int visibleLayer) {
+        if (visibleLayer < -1 || visibleLayer >= project.getAisleRepetitions().length) return;
         if (this.visibleLayer == visibleLayer) return;
         this.visibleLayer = visibleLayer;
         reloadScene(false, true);
+    }
+
+    public int getControllerLayer() {
+        return controllerPos == null ? -1 : project.getLayerAxis().choose(controllerPos.getX(), controllerPos.getY(), controllerPos.getZ());
+    }
+
+    public void changeLayerAxis(Direction.Axis axis) {
+        project.setLayerAxis(axis);
+        if (visibleLayer >= 0) {
+            visibleLayer = Math.max(0, getControllerLayer());
+            reloadScene(false, true);
+        }
+    }
+
+    private static BlockPos findController(BlockPlaceholder[][][] grid) {
+        for (int x = 0; x < grid.length; x++) {
+            for (int y = 0; y < grid[x].length; y++) {
+                for (int z = 0; z < grid[x][y].length; z++) {
+                    if (grid[x][y][z] != null && grid[x][y][z].isController()) return new BlockPos(x, y, z);
+                }
+            }
+        }
+        return null;
+    }
+
+    private void resetPatternPreview() {
+        var grid = project.getBlockPlaceholders();
+        controllerPos = findController(grid);
+        long cells = (long) grid.length * grid[0].length * grid[0][0].length;
+        visibleLayer = cells > FULL_PREVIEW_CELL_LIMIT ? Math.max(0, getControllerLayer()) : -1;
+        reloadScene(true, false);
     }
 
     /**
      * Resets layer filtering and selection after the project changes the active pattern.
      */
     public void onPatternSwitched() {
-        visibleLayer = -1;
-        reloadScene(true, false);
+        resetPatternPreview();
         editor.getConfigPanel().clearAllConfigurators(MachineEditor.BASIC);
     }
 
@@ -358,7 +372,6 @@ public class MultiblockPatternPanel extends WidgetGroup {
      */
     public void addSelectedBlock(Vector3i pos) {
         addSelectedBlock(pos, false);
-        reloadPredicateConfigurator();
     }
 
     /**
@@ -454,7 +467,7 @@ public class MultiblockPatternPanel extends WidgetGroup {
      * Refreshes scene and layer controls after the project's placeholder grid is replaced.
      */
     public void onBlockPlaceholdersChanged() {
-        reloadScene(true, false);
+        resetPatternPreview();
         editor.getToolPanel().getToolBoxes().stream()
                 .filter(PatternLayerList.class::isInstance)
                 .map(PatternLayerList.class::cast)
@@ -501,19 +514,12 @@ public class MultiblockPatternPanel extends WidgetGroup {
                 menu.branch("editor.machine.multiblock.multiblock_pattern.set_as_controller", m -> {
                     for (var facing : Direction.values()) {
                         m.leaf(facing.getName(), () -> {
-                            Arrays.stream(project.getBlockPlaceholders()).flatMap(Arrays::stream).flatMap(Arrays::stream)
-                                    .filter(BlockPlaceholder::isController)
-                                    .forEach(holder -> holder.setController(false));
-                            selectedBlocks.stream().map(pos -> project.getBlockPlaceholders()[pos.x][pos.y][pos.z]).forEach(holder -> {
-                                holder.setController(true);
-                                holder.setFacing(facing);
-                            });
-                            var controllerPos = selectedBlocks.iterator().next();
-                            int controllerAisle = switch (project.getLayerAxis()) {
-                                case X -> controllerPos.x;
-                                case Y -> controllerPos.y;
-                                case Z -> controllerPos.z;
-                            };
+                            var grid = project.getBlockPlaceholders();
+                            if (controllerPos != null) grid[controllerPos.getX()][controllerPos.getY()][controllerPos.getZ()].setController(false);
+                            var selected = selectedBlocks.iterator().next();
+                            grid[selected.x][selected.y][selected.z].setController(true).setFacing(facing);
+                            controllerPos = new BlockPos(selected.x, selected.y, selected.z);
+                            int controllerAisle = getControllerLayer();
                             project.getAisleRepetitions()[controllerAisle][0] = 1;
                             project.getAisleRepetitions()[controllerAisle][1] = 1;
                             reloadScene(false, true);
@@ -521,7 +527,7 @@ public class MultiblockPatternPanel extends WidgetGroup {
                                     .filter(PatternLayerList.class::isInstance)
                                     .map(PatternLayerList.class::cast)
                                     .findAny()
-                                    .ifPresent(PatternLayerList::reloadLayers);
+                                    .ifPresent(PatternLayerList::refreshLayerControls);
                         });
                     }
                 });

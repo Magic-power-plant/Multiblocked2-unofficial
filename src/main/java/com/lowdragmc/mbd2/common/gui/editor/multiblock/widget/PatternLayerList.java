@@ -6,18 +6,17 @@ import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
 import com.lowdragmc.lowdraglib.gui.widget.*;
-import com.lowdragmc.lowdraglib.gui.widget.layout.Layout;
 import com.lowdragmc.lowdraglib.utils.Size;
 import com.lowdragmc.mbd2.api.pattern.predicates.SimplePredicate;
 import com.lowdragmc.mbd2.api.pattern.BlockPattern;
-import com.lowdragmc.mbd2.common.gui.editor.multiblock.BlockPlaceholder;
 import com.lowdragmc.mbd2.common.gui.editor.multiblock.MultiblockPatternPanel;
 import lombok.Getter;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
-import org.joml.Vector3i;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -32,10 +31,14 @@ import java.util.Objects;
  *
  * <p>This widget is client-editor UI and is not thread-safe.</p>
  */
-@Getter
 public class PatternLayerList extends WidgetGroup {
+    @Getter
     private final MultiblockPatternPanel panel;
+    @Getter
     private final DraggableScrollableWidgetGroup layerContainer;
+    private final WidgetGroup content;
+    private final Map<PatternTreeLayout.Row, WidgetGroup> mounted = new HashMap<>();
+    private PatternTreeLayout tree;
 
     /**
      * Creates a layer navigator sized to the editor tool panel.
@@ -49,6 +52,8 @@ public class PatternLayerList extends WidgetGroup {
         // init layer container
         layerContainer = new DraggableScrollableWidgetGroup(0, 34, size.width, size.height - 34);
         layerContainer.setYScrollBarWidth(4).setYBarStyle(null, ColorPattern.T_WHITE.rectTexture().setRadius(2).transform(-0.5f, 0));
+        content = new WidgetGroup(0, 0, size.width - 4, 0);
+        layerContainer.getMoveCallbacks().add((dx, dy) -> refreshViewport());
         addWidget(layerContainer);
         addWidget(new ImageWidget(2, 1, 42, 14,
                 new TextTexture("Pattern").setWidth(42).setType(TextTexture.TextType.LEFT)));
@@ -88,124 +93,116 @@ public class PatternLayerList extends WidgetGroup {
         addWidget(new ImageWidget(size.width - 40, 21, 12, 12, () -> panel.getProject().getLayerAxis() == Direction.Axis.X ?
                 ColorPattern.T_GREEN.rectTexture().setRadius(2) : ColorPattern.T_GRAY.rectTexture().setRadius(2)));
         addWidget(new ButtonWidget(size.width - 40, 21, 12, 12, new TextTexture("x"), cd -> {
-            panel.getProject().setLayerAxis(Direction.Axis.X);
-            reloadLayers();
+            changeAxis(Direction.Axis.X);
         }));
         addWidget(new ImageWidget(size.width - 40 + 13, 21, 12, 12, () -> panel.getProject().getLayerAxis() == Direction.Axis.Y ?
                 ColorPattern.T_GREEN.rectTexture().setRadius(2) : ColorPattern.T_GRAY.rectTexture().setRadius(2)));
         addWidget(new ButtonWidget(size.width - 40 + 13, 21, 12, 12, new TextTexture("y"), cd -> {
-            panel.getProject().setLayerAxis(Direction.Axis.Y);
-            reloadLayers();
+            changeAxis(Direction.Axis.Y);
         }));
         addWidget(new ImageWidget(size.width - 40 + 26, 21, 12, 12, () -> panel.getProject().getLayerAxis() == Direction.Axis.Z ?
                 ColorPattern.T_GREEN.rectTexture().setRadius(2) : ColorPattern.T_GRAY.rectTexture().setRadius(2)));
         addWidget(new ButtonWidget(size.width - 40 + 26, 21, 12, 12, new TextTexture("z"), cd -> {
-            panel.getProject().setLayerAxis(Direction.Axis.Z);
-            reloadLayers();
+            changeAxis(Direction.Axis.Z);
         }));
         reloadLayers();
     }
 
-    /**
-     * Rebuilds the layer tree from the current pattern and axis.
-     *
-     * <p>This method preserves project data but recreates all row widgets, so callers should
-     * invoke it after switching patterns, changing the layer axis, or replacing block
-     * placeholders.</p>
-     */
-    public void reloadLayers() {
-        layerContainer.clearAllWidgets();
-        var placeholders = panel.getProject().getBlockPlaceholders();
-        var axis = panel.getProject().getLayerAxis();
-        var layerCount = switch (axis) {
-            case X -> placeholders.length;
-            case Y -> placeholders[0].length;
-            case Z -> placeholders[0][0].length;
-        };
-        var container = new WidgetGroup(0, 0, layerContainer.getSizeWidth(), 16 * layerCount);
-        container.setLayout(Layout.VERTICAL_LEFT);
-        container.setLayoutPadding(2);
-        for (int i = 0; i < layerCount; i++) {
-            container.addWidget(createLayerGroup(axis, i));
-        }
-        container.setDynamicSized(true);
-        layerContainer.addWidget(container);
+    private void changeAxis(Direction.Axis axis) {
+        if (axis == panel.getProject().getLayerAxis()) return;
+        panel.changeLayerAxis(axis);
+        reloadLayers();
     }
 
-    /**
-     * Builds one expandable layer row.
-     *
-     * @param axis  current layer axis
-     * @param index zero-based layer index along {@code axis}
-     * @return row widget containing layer controls and all block entries in the slice
-     */
-    private WidgetGroup createLayerGroup(Direction.Axis axis, int index) {
+    public void reloadLayers() {
         var placeholders = panel.getProject().getBlockPlaceholders();
-        var slice = getSliceByAxis(placeholders, axis, index);
-        var totalAmount = slice.length * slice[0].length;
-        var group = new WidgetGroup(2, 0, layerContainer.getSizeWidth() - 6, 28);
-        var children = new WidgetGroup(2, 28, layerContainer.getSizeWidth() - 6, 16 * totalAmount);
-        var hasController = false;
-        // prepare block info in this layer
-        var blockIndex = 0;
-        var text = switch (axis) {
-            case X -> "Y: %d, Z: %d";
-            case Y -> "X: %d, Z: %d";
-            case Z -> "X: %d, Y: %d";
-        };
-        for (int i = 0; i < slice.length; i++) {
-            for (int j = 0; j < slice[i].length; j++) {
-                var placeholder = slice[i][j];
-                hasController |= placeholder.isController();
-                var pos = switch (axis) {
-                    case X -> new Vector3i(index, i, j);
-                    case Y -> new Vector3i(i, index, j);
-                    case Z -> new Vector3i(i, j, index);
-                };
-                var blockInfo = new WidgetGroup(10, 16 * blockIndex, children.getSizeWidth() - 10, 14);
-                blockInfo.addWidget(new ImageWidget(2, 0, 14, 14,
-                        () -> new ItemStackTexture(placeholder.getPredicates().stream()
-                                .map(panel.getProject().getPredicateResource()::getResource)
-                                .filter(Objects::nonNull)
-                                .map(SimplePredicate::getCandidates)
-                                .flatMap(List::stream)
-                                .filter(itemStack -> !itemStack.isEmpty())
-                                .toArray(ItemStack[]::new))));
-                blockInfo.addWidget(new ImageWidget(18, 1, blockInfo.getSizeWidth() - 18, 14,
-                        new TextTexture(text.formatted(i, j)).setWidth(blockInfo.getSizeWidth() - 18).setType(TextTexture.TextType.ROLL)));
-                children.addWidget(blockInfo);
-                children.addWidget(new ImageWidget(0, 16 * blockIndex, children.getSizeWidth(), 14,
-                        () -> panel.isBlockSelected(pos) ? ColorPattern.T_GREEN.rectTexture() : IGuiTexture.EMPTY));
-                children.addWidget(new ButtonWidget(0, 16 * blockIndex, children.getSizeWidth(), 14, (cd) -> {
-                    if (cd.isCtrlClick || cd.isShiftClick) {
-                        if (panel.isBlockSelected(pos)) {
-                            panel.removeSelectedBlock(pos);
-                        } else {
-                            panel.addSelectedBlock(pos);
-                        }
-                    } else {
-                        panel.addSelectedBlock(pos, true);
-                    }
-                }));
-                blockIndex++;
+        tree = new PatternTreeLayout(panel.getProject().getLayerAxis(), placeholders.length,
+                placeholders[0].length, placeholders[0][0].length);
+        rebuildViewport(0);
+    }
+
+    public void refreshLayerControls() {
+        rebuildViewport(layerContainer.getScrollYOffset());
+    }
+
+    private void rebuildViewport(int offset) {
+        layerContainer.clearAllWidgets();
+        mounted.clear();
+        content.clearAllWidgets();
+        content.setSelfPosition(0, 0);
+        content.setSizeHeight(tree.height());
+        layerContainer.addWidget(content);
+        layerContainer.setScrollYOffset(Math.min(offset, Math.max(0, tree.height() - layerContainer.getSizeHeight())));
+        refreshViewport();
+    }
+
+    private void refreshViewport() {
+        int top = layerContainer.getScrollYOffset();
+        int bottom = top + layerContainer.getSizeHeight();
+        mounted.entrySet().removeIf(entry -> {
+            var widget = entry.getValue();
+            if (entry.getKey().top() < bottom && entry.getKey().top() + widget.getSizeHeight() > top) return false;
+            content.removeWidget(widget);
+            return true;
+        });
+        tree.visitViewport(top, bottom, row -> mounted.computeIfAbsent(row, key -> {
+            var widget = key.cell() < 0 ? createBranch(key) : createCell(key);
+            content.addWidget(widget);
+            return widget;
+        }));
+    }
+
+    private ImageWidget coordinateLabel(Direction.Axis axis, int index, int left, int width) {
+        return new ImageWidget(left, 1, width, 14, new TextTexture(axis.name() + ": " + index)
+                .setWidth(width).setType(TextTexture.TextType.LEFT));
+    }
+
+    private WidgetGroup createBranch(PatternTreeLayout.Row row) {
+        boolean layer = row.line() < 0;
+        int left = layer ? 2 : 10;
+        int width = content.getSizeWidth() - left;
+        var group = new WidgetGroup(left, row.top(), width, layer ? PatternTreeLayout.LAYER_HEIGHT : PatternTreeLayout.CHILD_HEIGHT);
+        var icon = tree.isExpanded(row) ? Icons.DOWN : Icons.RIGHT;
+        group.addWidget(new ImageWidget(1, 1, 14, 14, icon.copy().scale(0.8f)));
+        int headerWidth = layer ? width - 20 : width;
+        group.addWidget(coordinateLabel(layer ? tree.layerAxis : tree.lineAxis, layer ? row.layer() : row.line(), 16, headerWidth - 16));
+        group.addWidget(new ButtonWidget(0, 0, headerWidth, 14, click -> {
+            tree.toggle(row);
+            refreshLayerControls();
+        }));
+        if (layer) addLayerControls(group, row.layer());
+        return group;
+    }
+
+    private WidgetGroup createCell(PatternTreeLayout.Row row) {
+        var pos = tree.position(row);
+        var placeholder = panel.getProject().getBlockPlaceholders()[pos.x][pos.y][pos.z];
+        int width = content.getSizeWidth() - 18;
+        var group = new WidgetGroup(18, row.top(), width, PatternTreeLayout.CHILD_HEIGHT);
+        group.addWidget(coordinateLabel(tree.cellAxis, row.cell(), 16, width - 16));
+        if (placeholder == null) return group;
+        var selected = ColorPattern.T_GREEN.rectTexture();
+        group.addWidget(new ImageWidget(0, 0, width, 14, () -> panel.isBlockSelected(pos) ? selected : IGuiTexture.EMPTY));
+        group.addWidget(new ImageWidget(0, 0, 14, 14, () -> new ItemStackTexture(placeholder.getPredicates().stream()
+                .map(panel.getProject().getPredicateResource()::getResource).filter(Objects::nonNull)
+                .map(SimplePredicate::getCandidates).flatMap(List::stream).filter(stack -> !stack.isEmpty()).toArray(ItemStack[]::new))));
+        group.addWidget(new ButtonWidget(0, 0, width, 14, click -> {
+            if ((click.isCtrlClick || click.isShiftClick) && panel.isBlockSelected(pos)) {
+                panel.removeSelectedBlock(pos);
+            } else {
+                panel.addSelectedBlock(pos, !click.isCtrlClick && !click.isShiftClick);
             }
-        }
-        children.setVisible(false);
-        // prepare layer button
-        var layerButton = new SwitchWidget(1, 1, 14, 14, (cd, pressed) -> {
-            children.setVisible(pressed);
-            group.setSizeHeight(pressed ? 28 + 16 * totalAmount : 28);
-        }).setTexture(Icons.RIGHT.copy().scale(0.8f), Icons.DOWN.copy().scale(0.8f)).setSupplier(children::isVisible);
-        var layerLabel = new ImageWidget(16, 2, group.getSizeWidth() - 4 - 32, 14,
-                new TextTexture((Direction.Axis.X == axis ? "X: " : Direction.Axis.Y == axis ? "Y: " : "Z: ") + index)
-                        .setWidth(group.getSizeWidth() - 4 - 32)
-                        .setType(TextTexture.TextType.ROLL));
+        }));
+        return group;
+    }
+
+    private void addLayerControls(WidgetGroup group, int index) {
         var visibleButton = new SwitchWidget(group.getSizeWidth() - 4 - 16, 1, 14, 14,
                 (cd, pressed) -> panel.setVisibleLayer(pressed ? index : -1))
                 .setTexture(Icons.EYE.copy().scale(0.8f), Icons.EYE.copy().scale(0.8f).setColor(ColorPattern.T_GREEN.color))
                 .setSupplier(() -> panel.getVisibleLayer() == index);
         // prepare repetition button
-        if (hasController) {
+        if (panel.getControllerLayer() == index) {
             group.addWidget(new ImageWidget(2, 14, group.getSizeWidth() - 4, 10,
                     new TextTexture("editor.machine.multiblock.multiblock_pattern.repetition_controller").setWidth(group.getSizeWidth() - 4).setType(TextTexture.TextType.ROLL)));
         } else {
@@ -241,43 +238,7 @@ public class PatternLayerList extends WidgetGroup {
         }
 
         group.setBackground(ColorPattern.T_GRAY.borderTexture(-2));
-        group.addWidget(layerButton);
-        group.addWidget(layerLabel);
         group.addWidget(visibleButton);
-        group.addWidget(children);
-        return group;
-    }
-
-    /**
-     * Extracts a two-dimensional slice from the three-dimensional placeholder grid.
-     *
-     * @param placeholders active pattern grid indexed as x/y/z
-     * @param axis         axis to slice along
-     * @param index        zero-based layer index along {@code axis}
-     * @return a two-dimensional view-like array for the requested slice; contained
-     * placeholders are the original mutable instances
-     */
-    private BlockPlaceholder[][] getSliceByAxis(BlockPlaceholder[][][] placeholders, Direction.Axis axis, int index) {
-        return switch (axis) {
-            case X -> placeholders[index];
-            case Y -> {
-                var blocks = new BlockPlaceholder[placeholders.length][];
-                for (int i = 0; i < blocks.length; i++) {
-                    blocks[i] = placeholders[i][index];
-                }
-                yield blocks;
-            }
-            case Z -> {
-                var blocks = new BlockPlaceholder[placeholders.length][];
-                for (int i = 0; i < blocks.length; i++) {
-                    blocks[i] = new BlockPlaceholder[placeholders[i].length];
-                    for (int j = 0; j < blocks[i].length; j++) {
-                        blocks[i][j] = placeholders[i][j][index];
-                    }
-                }
-                yield blocks;
-            }
-        };
     }
 
     @Override

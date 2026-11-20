@@ -207,10 +207,14 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * Creates a deep content copy with a new id.
      *
      * @param id id assigned to the copied recipe
-     * @return recipe copy with deep-copied input/output content payloads
+     * @return recipe copy with independent input/output content and editable conditions
      */
     public MBDRecipe deepCopied(ResourceLocation id) {
-        return new MBDRecipe(recipeType, id, copyContents(inputs, true, null), copyContents(outputs, true, null), conditions, data, duration, isFuel, isXEIHidden, priority, recipeGroup, isForceParallelCatalyst);
+        var copiedConditions = new ArrayList<RecipeCondition>(conditions.size());
+        for (var condition : conditions) {
+            copiedConditions.add(condition.copy());
+        }
+        return new MBDRecipe(recipeType, id, copyContents(inputs, true, null), copyContents(outputs, true, null), copiedConditions, data, duration, isFuel, isXEIHidden, priority, recipeGroup, isForceParallelCatalyst);
     }
 
     /**
