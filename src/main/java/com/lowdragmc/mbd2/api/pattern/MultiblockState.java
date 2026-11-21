@@ -280,6 +280,7 @@ public class MultiblockState {
         } else {
             error = UNLOAD_ERROR;
         }
+        lastController = null;
         return null;
     }
 

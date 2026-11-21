@@ -6,6 +6,8 @@ import com.lowdragmc.mbd2.api.registry.MultiblockXEIRegistry;
 import com.lowdragmc.mbd2.api.pattern.PatternPreviewWidget;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -29,6 +31,7 @@ import java.util.List;
 @Mod.EventBusSubscriber(modid = MBD2.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 @OnlyIn(Dist.CLIENT)
 public class ForgeClientEventListener {
+    private static Level lastClientLevel;
 
     @SubscribeEvent
     public static void onScreenClosing(net.minecraftforge.client.event.ScreenEvent.Closing event) {
@@ -44,6 +47,9 @@ public class ForgeClientEventListener {
     public static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         MultiblockXEIRegistry.clearDataPackEntries();
         PatternPreviewWidget.clearPreviewWorld();
+        MultiblockInWorldPreviewRenderer.cleanPreview();
+        MultiblockDebugOverlay.clear();
+        lastClientLevel = null;
     }
     /**
      * Registers client-only MBD commands.
@@ -90,6 +96,12 @@ public class ForgeClientEventListener {
      */
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
+        Level currentLevel = Minecraft.getInstance().level;
+        if (currentLevel != lastClientLevel) {
+            lastClientLevel = currentLevel;
+            MultiblockInWorldPreviewRenderer.cleanPreview();
+            MultiblockDebugOverlay.clear();
+        }
         MultiblockInWorldPreviewRenderer.onClientTick();
     }
 }

@@ -87,7 +87,6 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
     @UpdateListener(methodName = "onPartsUpdated")
     private BlockPos[] partPositions = new BlockPos[0];
     @Getter
-    @Persisted
     @DescSynced
     @RequireRerender
     protected boolean isFormed;
@@ -113,6 +112,8 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
     private boolean isFormedValid = false;
     private transient BlockPos[] formedValidationPositions = new BlockPos[0];
     private transient int formedValidationIndex;
+    @Persisted
+    private final Set<BlockPos> pendingProxyRestores = new HashSet<>();
 
     /**
      * Creates a multiblock controller bound to a block entity holder.
@@ -147,7 +148,9 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
     public void onUnload() {
         super.onUnload();
         if (getLevel() instanceof ServerLevel serverLevel) {
-            MultiblockWorldSavedData.getOrCreate(serverLevel).removeAsyncLogic(this);
+            var mwsd = MultiblockWorldSavedData.getOrCreate(serverLevel);
+            mwsd.removeAsyncLogic(this);
+            mwsd.removeMapping(getMultiblockState());
             for (BlockPos pos : List.copyOf(outerControllerPositions)) {
                 if (serverLevel.isLoaded(pos)) {
                     IMultiController.ofController(getLevel(), pos).ifPresent(IMultiController::onPartUnload);
@@ -169,6 +172,7 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
     public void serverTick() {
         long start = System.nanoTime();
         try {
+            restoreLoadedProxyBlocks();
             validateFormedStructureIncrementally();
             super.serverTick();
         } finally {
@@ -233,6 +237,10 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
             }
             MultiblockState checkState = new MultiblockState(getLevel(), getPos());
             if (!checkState.testPredicateAt(pos, predicate, patternFacing, patternBaseFacing)) {
+                if (checkState.error == MultiblockState.UNLOAD_ERROR) {
+                    formedValidationIndex--;
+                    return true;
+                }
                 state.setError(checkState.error == null ? MultiblockState.UNINIT_ERROR : checkState.error);
                 formedValidationPositions = new BlockPos[0];
                 formedValidationIndex = 0;
@@ -266,6 +274,24 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
         mwsd.removeMapping(getMultiblockState());
         onStructureInvalid();
         mwsd.addAsyncLogic(this);
+    }
+
+    private void restoreLoadedProxyBlocks() {
+        if (pendingProxyRestores.isEmpty() || getLevel() == null) {
+            return;
+        }
+        var iterator = pendingProxyRestores.iterator();
+        while (iterator.hasNext()) {
+            BlockPos pos = iterator.next();
+            if (!getLevel().isLoaded(pos)) {
+                continue;
+            }
+            if (getLevel().getBlockEntity(pos) instanceof ProxyPartBlockEntity proxyPartBlockEntity) {
+                proxyPartBlockEntity.restoreOriginalBlock();
+            }
+            iterator.remove();
+            markDirty();
+        }
     }
 
     @Override
@@ -728,8 +754,14 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
         initCapabilitiesProxy();
         // restore original blocks
         for (var pos : renderingDisabledPositions) {
-            if (getLevel().getBlockEntity(pos) instanceof ProxyPartBlockEntity proxyPartBlockEntity) {
-                proxyPartBlockEntity.restoreOriginalBlock();
+            if (getLevel().isLoaded(pos)) {
+                if (getLevel().getBlockEntity(pos) instanceof ProxyPartBlockEntity proxyPartBlockEntity) {
+                    proxyPartBlockEntity.restoreOriginalBlock();
+                }
+            } else {
+                if (pendingProxyRestores.add(pos)) {
+                    markDirty();
+                }
             }
         }
         this.renderingDisabledPositions.clear();
@@ -748,8 +780,11 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
     public void onPartUnload() {
         resetFormedValidation();
         getMultiblockState().setError(MultiblockState.UNLOAD_ERROR);
+        this.isFormedValid = false;
         if (getLevel() instanceof ServerLevel serverLevel) {
-            invalidateFormedStructure(serverLevel);
+            var mwsd = MultiblockWorldSavedData.getOrCreate(serverLevel);
+            mwsd.removeMapping(getMultiblockState());
+            mwsd.addAsyncLogic(this);
         }
     }
 
