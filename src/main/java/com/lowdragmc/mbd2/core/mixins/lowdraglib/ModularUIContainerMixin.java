@@ -9,13 +9,14 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -35,13 +36,6 @@ public abstract class ModularUIContainerMixin extends AbstractContainerMenu {
     @Shadow(remap = false)
     @Final
     private ModularUI modularUI;
-
-    @Shadow(remap = false)
-    @Final
-    private PerTickIntCounter transferredPerTick;
-
-    @Shadow(remap = false)
-    public abstract boolean attemptMergeStack(ItemStack itemStack, boolean fromContainer, boolean simulate);
 
     protected ModularUIContainerMixin() {
         super(null, -1);
@@ -102,57 +96,29 @@ public abstract class ModularUIContainerMixin extends AbstractContainerMenu {
         }
     }
 
-    /**
-     * Transfers at most one native item stack from a widget transfer slot per shift-click.
-     *
-     * @param player player performing the quick move
-     * @param index  clicked slot index
-     * @return stack moved by this action, or {@link ItemStack#EMPTY} when nothing moved
-     * @author pingsu
-     * @reason Limit shift-click extraction from widget transfer slots to one native stack per action.
-     */
-    @Overwrite
-    public ItemStack quickMoveStack(Player player, int index) {
-        Slot slot = getSlot(index);
-        if (!slot.mayPickup(player) || !slot.hasItem()) {
-            return ItemStack.EMPTY;
-        }
+    @Redirect(method = "quickMoveStack", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/inventory/Slot;getItem()Lnet/minecraft/world/item/ItemStack;"))
+    private ItemStack mbd2$readQuickMoveBatch(Slot slot) {
+        ItemStack source = slot.getItem();
+        return source.copyWithCount(Math.min(source.getCount(), Math.max(1, source.getMaxStackSize())));
+    }
 
-        ItemStack stackInSlot = slot.getItem();
-        ItemStack stackToMerge = stackInSlot.copy();
-        boolean fromContainer = !modularUI.getSlotMap().get(slot).isPlayerContainer;
-        if (!attemptMergeStack(stackToMerge, fromContainer, true)) {
-            return ItemStack.EMPTY;
-        }
+    @Redirect(method = "quickMoveStack", at = @At(value = "INVOKE", remap = false,
+            target = "Lcom/lowdragmc/lowdraglib/gui/util/PerTickIntCounter;get(Lnet/minecraft/world/level/Level;)I"))
+    private int mbd2$startEachQuickMoveWithFullAllowance(PerTickIntCounter counter, Level level) {
+        return 0;
+    }
 
-        int itemsMerged;
-        if (stackToMerge.isEmpty() || modularUI.getSlotMap().get(slot).canMergeSlot(stackToMerge)) {
-            itemsMerged = stackInSlot.getCount() - stackToMerge.getCount();
-        } else {
-            itemsMerged = stackInSlot.getCount();
-        }
+    @Redirect(method = "quickMoveStack", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/item/ItemStack;split(I)Lnet/minecraft/world/item/ItemStack;"))
+    private ItemStack mbd2$takeQuickMoveBatch(ItemStack snapshot, int count, Player player, int index) {
+        return count > 0 ? getSlot(index).safeTake(count, Integer.MAX_VALUE, player) : ItemStack.EMPTY;
+    }
 
-        int nativeLimit = Math.max(1, stackInSlot.getMaxStackSize());
-        int itemsToExtract = Math.min(itemsMerged, nativeLimit);
-        if (itemsToExtract <= 0) {
-            return ItemStack.EMPTY;
-        }
-
-        transferredPerTick.increment(player.level(), itemsToExtract);
-        ItemStack extractedStack = slot.safeTake(itemsToExtract, Integer.MAX_VALUE, player);
-        if (extractedStack.isEmpty()) {
-            return ItemStack.EMPTY;
-        }
-
-        ItemStack resultStack = extractedStack.copy();
-        if (!attemptMergeStack(extractedStack, fromContainer, false)) {
-            resultStack = ItemStack.EMPTY;
-        }
-        if (!extractedStack.isEmpty()) {
-            player.drop(extractedStack, false, false);
-            resultStack = ItemStack.EMPTY;
-        }
-        return resultStack;
+    /** The snapshot is never split; safeTake has already notified the actual slot on success. */
+    @Redirect(method = "quickMoveStack", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/inventory/Slot;setChanged()V"))
+    private void mbd2$skipDuplicateQuickMoveNotification(Slot slot) {
     }
 
     /**
