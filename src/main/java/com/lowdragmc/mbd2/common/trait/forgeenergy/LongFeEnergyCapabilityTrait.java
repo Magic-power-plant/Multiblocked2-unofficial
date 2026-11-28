@@ -305,7 +305,7 @@ public class LongFeEnergyCapabilityTrait extends SimpleCapabilityTrait implement
      * Recipe handler for native long FE recipe content.
      *
      * <p>Business goal: match large energy amounts without integer truncation.
-     * Simulation uses a copied container; commit mode mutates the real container.</p>
+     * Simulation reads the available budget; commit mode mutates the real container.</p>
      */
     public class LongFeRecipeHandler extends RecipeHandlerTrait<Long> {
         /**
@@ -318,7 +318,7 @@ public class LongFeEnergyCapabilityTrait extends SimpleCapabilityTrait implement
         /**
          * Matches or commits long FE recipe content.
          *
-         * <p>All long entries in {@code left} are summed into one required amount.
+         * <p>All long entries in {@code left} share the available energy budget.
          * For {@link IO#IN}, matching removes energy from the container. For
          * {@link IO#OUT}, matching inserts energy into available capacity.
          * Returning {@code null} marks all content satisfied.</p>
@@ -326,36 +326,16 @@ public class LongFeEnergyCapabilityTrait extends SimpleCapabilityTrait implement
          * @param io       recipe IO direction
          * @param recipe   recipe being matched or committed
          * @param left     long FE amounts still unsatisfied
-         * @param slotName optional recipe slot name; currently unused by this
-         *                 handler
-         * @param simulate {@code true} to check using copied storage;
+         * @param slotName optional recipe slot name for consumption tracking
+         * @param simulate {@code true} to check the available energy budget;
          *                 {@code false} to mutate real storage
-         * @return one-entry list containing the remaining FE amount, or
+         * @return list of unmatched FE amounts, or
          * {@code null} when complete
          */
         @Override
         public List<Long> handleRecipeInner(IO io, MBDRecipe recipe, List<Long> left, @Nullable String slotName, boolean simulate) {
             if (!compatibleWith(io)) return left;
-            long required = left.stream().reduce(0L, Long::sum);
-            if (required <= 0) return null;
-
-            var energy = simulate ? container.copy() : container;
-            if (io == IO.IN) {
-                long taken = Math.min(energy.getEnergyStored(), required);
-                if (!simulate) {
-                    energy.changeEnergy(-taken);
-                }
-                required -= taken;
-            } else if (io == IO.OUT) {
-                long space = energy.getEnergyCapacity() - energy.getEnergyStored();
-                long given = Math.min(space, required);
-                if (!simulate) {
-                    energy.changeEnergy(given);
-                }
-                required -= given;
-            }
-
-            return required > 0 ? List.of(required) : null;
+            return container.handleEnergyRecipe(io, left, simulate, recipeCapability, slotName, Long::valueOf);
         }
     }
 
@@ -379,36 +359,16 @@ public class LongFeEnergyCapabilityTrait extends SimpleCapabilityTrait implement
          * @param io       recipe IO direction
          * @param recipe   recipe being matched or committed
          * @param left     integer FE amounts still unsatisfied
-         * @param slotName optional recipe slot name; currently unused by this
-         *                 handler
-         * @param simulate {@code true} to check using copied storage;
+         * @param slotName optional recipe slot name for consumption tracking
+         * @param simulate {@code true} to check the available energy budget;
          *                 {@code false} to mutate real storage
-         * @return one-entry list containing the remaining FE amount, or
+         * @return list of unmatched FE amounts, or
          * {@code null} when complete
          */
         @Override
         public List<Integer> handleRecipeInner(IO io, MBDRecipe recipe, List<Integer> left, @Nullable String slotName, boolean simulate) {
             if (!compatibleWith(io)) return left;
-            int required = left.stream().reduce(0, Integer::sum);
-            if (required <= 0) return null;
-
-            var energy = simulate ? container.copy() : container;
-            if (io == IO.IN) {
-                long taken = Math.min(energy.getEnergyStored(), (long) required);
-                if (!simulate) {
-                    energy.changeEnergy(-taken);
-                }
-                required -= (int) taken;
-            } else if (io == IO.OUT) {
-                long space = energy.getEnergyCapacity() - energy.getEnergyStored();
-                long given = Math.min(space, (long) required);
-                if (!simulate) {
-                    energy.changeEnergy(given);
-                }
-                required -= (int) given;
-            }
-
-            return required > 0 ? List.of(required) : null;
+            return container.handleEnergyRecipe(io, left, simulate, recipeCapability, slotName, Math::toIntExact);
         }
     }
 

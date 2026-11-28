@@ -45,6 +45,7 @@
     "ae2.InterfaceLogicMixin",
     "ae2.MultiCraftingTrackerAccessor",
     "arsnouveau.RelayTileMixin",
+    "kubejs.MBDRecipeTypeMixin",
     "manaandartifice.MBDMachineEldrinPlacementMixin",
     "manaandartifice.MachineBlockEntityEldrinMixin",
     "lowdraglib.AbstractContainerMenuMixin",

@@ -2,6 +2,7 @@ package com.lowdragmc.mbd2.common.trait.forgeenergy;
 
 import com.lowdragmc.lowdraglib.syncdata.IContentChangeAware;
 import com.lowdragmc.lowdraglib.syncdata.ITagSerializable;
+import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.nbt.Tag;
@@ -14,7 +15,7 @@ import net.minecraftforge.energy.EnergyStorage;
  * fired when receive/extract changes the stored amount; callers should install lightweight server-thread callbacks.
  * This class follows Forge's {@code int} FE limits.</p>
  */
-public class CopiableEnergyStorage extends EnergyStorage implements ITagSerializable<Tag>, IContentChangeAware {
+public class CopiableEnergyStorage extends EnergyStorage implements ITagSerializable<Tag>, IContentChangeAware, RecipeEnergyBuffer {
     @Getter
     @Setter
     public Runnable onContentsChanged = () -> {
@@ -48,8 +49,9 @@ public class CopiableEnergyStorage extends EnergyStorage implements ITagSerializ
      */
     @Override
     public int receiveEnergy(int maxReceive, boolean simulate) {
+        if (maxReceive <= 0) return 0;
         var received = super.receiveEnergy(maxReceive, simulate);
-        if (received > 0) onContentsChanged.run();
+        if (!simulate && received > 0) onContentsChanged.run();
         return received;
     }
 
@@ -62,8 +64,9 @@ public class CopiableEnergyStorage extends EnergyStorage implements ITagSerializ
      */
     @Override
     public int extractEnergy(int maxExtract, boolean simulate) {
+        if (maxExtract <= 0) return 0;
         var extracted = super.extractEnergy(maxExtract, simulate);
-        if (extracted > 0) onContentsChanged.run();
+        if (!simulate && extracted > 0) onContentsChanged.run();
         return extracted;
     }
 
@@ -74,6 +77,17 @@ public class CopiableEnergyStorage extends EnergyStorage implements ITagSerializ
      */
     public CopiableEnergyStorage copy() {
         return new CopiableEnergyStorage(capacity, energy);
+    }
+
+    @Override
+    public long availableForRecipe(IO io) {
+        return io == IO.IN ? energy : capacity - energy;
+    }
+
+    @Override
+    public void applyRecipeChange(long delta) {
+        if (delta < 0) extractEnergy(Math.toIntExact(-delta), false);
+        else receiveEnergy(Math.toIntExact(delta), false);
     }
 
     /**

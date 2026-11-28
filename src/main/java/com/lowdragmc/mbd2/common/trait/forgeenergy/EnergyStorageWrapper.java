@@ -42,7 +42,7 @@ public class EnergyStorageWrapper implements IEnergyStorage {
      */
     @Override
     public int receiveEnergy(int maxReceive, boolean simulate) {
-        if (io == IO.IN || io == IO.BOTH) {
+        if (maxReceive > 0 && canReceive()) {
             return storage.receiveEnergy(Math.min(this.maxReceive, maxReceive), simulate);
         }
         return 0;
@@ -57,7 +57,7 @@ public class EnergyStorageWrapper implements IEnergyStorage {
      */
     @Override
     public int extractEnergy(int maxExtract, boolean simulate) {
-        if (io == IO.OUT || io == IO.BOTH) {
+        if (maxExtract > 0 && canExtract()) {
             return storage.extractEnergy(Math.min(this.maxExtract, maxExtract), simulate);
         }
         return 0;
@@ -90,7 +90,7 @@ public class EnergyStorageWrapper implements IEnergyStorage {
      */
     @Override
     public boolean canExtract() {
-        return io == IO.OUT || io == IO.BOTH;
+        return io.support(IO.OUT) && maxExtract > 0 && storage.canExtract();
     }
 
     /**
@@ -100,6 +100,6 @@ public class EnergyStorageWrapper implements IEnergyStorage {
      */
     @Override
     public boolean canReceive() {
-        return io == IO.IN || io == IO.BOTH;
+        return io.support(IO.IN) && maxReceive > 0 && storage.canReceive();
     }
 }

@@ -29,6 +29,7 @@ import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
 import com.lowdragmc.mbd2.api.recipe.content.ContentModifier;
 import com.lowdragmc.mbd2.client.MachineSound;
 import com.lowdragmc.mbd2.client.renderer.MBDClientRenderers;
+import com.lowdragmc.mbd2.client.renderer.MachineRendererCache;
 import com.lowdragmc.mbd2.common.gui.factory.MachineUIFactory;
 import com.lowdragmc.mbd2.common.machine.definition.MBDMachineDefinition;
 import com.lowdragmc.mbd2.common.machine.definition.config.ConfigMachineSettings;
@@ -108,8 +109,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @Getter
 public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvider, IUIHolder, IRecipeSearchResultListener {
     protected static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(MBDMachine.class);
-    private static final int GAME_DELAY_SYNC_INTERVAL = 20;
-    private static final int GAME_DELAY_AVERAGE_WINDOW_SECONDS = 10;
     private static final Set<String> REPORTED_TRAIT_LOAD_FAILURES = ConcurrentHashMap.newKeySet();
 
     @Override
@@ -172,33 +171,20 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     @DescSynced
     @UpdateListener(methodName = "updateDynamicRenderer")
     private String dynamicFrontModel = "";
-    @Nullable
+    @Getter(AccessLevel.NONE)
     @OnlyIn(Dist.CLIENT)
-    private transient IRenderer dynamicBlockRenderer;
-    @Nullable
-    @OnlyIn(Dist.CLIENT)
-    private transient IRenderer dynamicFrontRenderer;
-    @Nullable
-    @OnlyIn(Dist.CLIENT)
-    private transient String lastDynamicBlockModel;
-    @Nullable
-    @OnlyIn(Dist.CLIENT)
-    private transient String lastDynamicFrontModel;
+    private transient MachineRendererCache rendererCache;
+    @Getter(AccessLevel.NONE)
+    @lombok.experimental.Delegate
+    private final MachineTickProfiler tickProfiler = new MachineTickProfiler();
     @DescSynced
     @Getter(AccessLevel.NONE)
     private long gameDelayMicroseconds;
     @DescSynced
     @Getter(AccessLevel.NONE)
     private long tenSecondAverageGameDelayMicroseconds;
-    private final long[] gameDelaySecondAverageBuckets = new long[GAME_DELAY_AVERAGE_WINDOW_SECONDS];
-    private int gameDelaySecondAverageBucketIndex;
     @DescSynced
     private int gameDelaySecondAverageBucketCount;
-    private long currentSecondGameDelayMicroseconds;
-    private int currentSecondGameDelaySamples;
-    private long currentGameDelaySecondKey = Long.MIN_VALUE;
-    private long lastGameDelaySampleTick = Long.MIN_VALUE;
-    private long lastGameDelaySampleMicroseconds;
     // redstone signal
     @Getter
     @DropSaved
@@ -476,17 +462,27 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
      */
     public void updateDynamicRenderer(String newValue, String oldValue) {
         if (isRemote()) {
-            clearDynamicRendererCache();
+            rendererCache = null;
             scheduleRenderUpdate();
         }
     }
 
     @OnlyIn(Dist.CLIENT)
-    private void clearDynamicRendererCache() {
-        dynamicBlockRenderer = null;
-        dynamicFrontRenderer = null;
-        lastDynamicBlockModel = null;
-        lastDynamicFrontModel = null;
+    private MachineRendererCache rendererCache() {
+        if (rendererCache == null) rendererCache = new MachineRendererCache();
+        return rendererCache;
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    @Nullable
+    public String getLastDynamicBlockModel() {
+        return rendererCache == null ? null : rendererCache.lastBlockModel();
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    @Nullable
+    public String getLastDynamicFrontModel() {
+        return rendererCache == null ? null : rendererCache.lastFrontModel();
     }
 
     /**
@@ -897,12 +893,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     @OnlyIn(Dist.CLIENT)
     @Nullable
     protected IRenderer getDynamicBlockRenderer() {
-        if (Objects.equals(lastDynamicBlockModel, dynamicBlockModel)) {
-            return dynamicBlockRenderer;
-        }
-        lastDynamicBlockModel = dynamicBlockModel;
-        dynamicBlockRenderer = createDynamicModelRenderer(dynamicBlockModel);
-        return dynamicBlockRenderer;
+        return rendererCache().block(dynamicBlockModel);
     }
 
     /**
@@ -916,22 +907,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     @OnlyIn(Dist.CLIENT)
     @Nullable
     protected IRenderer getDynamicFrontRenderer() {
-        if (Objects.equals(lastDynamicFrontModel, dynamicFrontModel)) {
-            return dynamicFrontRenderer;
-        }
-        lastDynamicFrontModel = dynamicFrontModel;
-        dynamicFrontRenderer = createDynamicModelRenderer(dynamicFrontModel);
-        return dynamicFrontRenderer;
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    @Nullable
-    private IRenderer createDynamicModelRenderer(String modelPath) {
-        if (modelPath == null || modelPath.isBlank()) {
-            return null;
-        }
-        var modelLocation = ResourceLocation.tryParse(modelPath);
-        return modelLocation == null ? null : MBDClientRenderers.createFusionModelRenderer(modelLocation);
+        return rendererCache().front(dynamicFrontModel);
     }
 
     /**
@@ -945,7 +921,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
      */
     @OnlyIn(Dist.CLIENT)
     public Optional<ResourceLocation> getBlockModelLocationForRendering() {
-        var dynamicModel = ResourceLocation.tryParse(dynamicBlockModel);
+        var dynamicModel = dynamicBlockModel == null || dynamicBlockModel.isBlank() ? null : ResourceLocation.tryParse(dynamicBlockModel);
         if (dynamicModel != null) {
             return Optional.of(dynamicModel);
         }
@@ -1046,6 +1022,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     public void serverTick() {
         long start = System.nanoTime();
         try {
+            beforeServerTick();
             var event = new MachineTickEvent(this).postCustomEvent();
             MinecraftForge.EVENT_BUS.post(event);
             if (!event.isCanceled()) {
@@ -1057,60 +1034,31 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
         }
     }
 
+    protected void beforeServerTick() {
+    }
+
     /**
      * Records one server-tick execution time sample for UI/debug display.
      * <p>
      * Side effects: updates the current tick sample, per-second accumulation, ten-second rolling average buckets, and the
-     * description-synced delay value every {@value #GAME_DELAY_SYNC_INTERVAL} offset ticks. Negative elapsed values are
+     * description-synced delay value every 20 offset ticks. Negative elapsed values are
      * clamped to zero. Call from the logical server tick path after machine work completes.
      *
      * @param elapsedNanos elapsed wall-clock time in nanoseconds for one machine tick
      */
     protected void updateGameDelay(long elapsedNanos) {
         var offsetTimer = getOffsetTimer();
-        var sampleMicroseconds = Math.max(0, elapsedNanos / 1_000L);
-        var secondKey = Math.floorDiv(offsetTimer, GAME_DELAY_SYNC_INTERVAL);
-        if (currentGameDelaySecondKey == Long.MIN_VALUE) {
-            currentGameDelaySecondKey = secondKey;
-        } else if (currentGameDelaySecondKey != secondKey) {
-            updateTenSecondAverageGameDelay();
-            currentGameDelaySecondKey = secondKey;
-        }
         var level = getLevel();
-        var gameTime = level == null ? offsetTimer : level.getGameTime();
-        if (lastGameDelaySampleTick == gameTime) {
-            currentSecondGameDelayMicroseconds += sampleMicroseconds - lastGameDelaySampleMicroseconds;
-        } else {
-            currentSecondGameDelayMicroseconds += sampleMicroseconds;
-            currentSecondGameDelaySamples++;
-            lastGameDelaySampleTick = gameTime;
-        }
-        lastGameDelaySampleMicroseconds = sampleMicroseconds;
-
-        if (offsetTimer % GAME_DELAY_SYNC_INTERVAL != 0) return;
-        gameDelayMicroseconds = sampleMicroseconds;
+        tickProfiler.record(offsetTimer, level == null ? offsetTimer : level.getGameTime(), elapsedNanos);
+        gameDelayMicroseconds = tickProfiler.publishedSample();
+        tenSecondAverageGameDelayMicroseconds = tickProfiler.publishedAverage();
+        gameDelaySecondAverageBucketCount = tickProfiler.bucketCount();
     }
 
-    /**
-     * Rolls the current one-second delay accumulation into the ten-second average.
-     * <p>
-     * Side effects: writes the next average bucket, advances the circular bucket index, updates the published
-     * ten-second average, and clears the current-second counters. If no samples were collected, no state changes occur.
-     */
     protected void updateTenSecondAverageGameDelay() {
-        if (currentSecondGameDelaySamples <= 0) return;
-        gameDelaySecondAverageBuckets[gameDelaySecondAverageBucketIndex] = currentSecondGameDelayMicroseconds / currentSecondGameDelaySamples;
-        gameDelaySecondAverageBucketIndex = (gameDelaySecondAverageBucketIndex + 1) % GAME_DELAY_AVERAGE_WINDOW_SECONDS;
-        if (gameDelaySecondAverageBucketCount < GAME_DELAY_AVERAGE_WINDOW_SECONDS) {
-            gameDelaySecondAverageBucketCount++;
-        }
-        long total = 0;
-        for (int i = 0; i < gameDelaySecondAverageBucketCount; i++) {
-            total += gameDelaySecondAverageBuckets[i];
-        }
-        tenSecondAverageGameDelayMicroseconds = total / gameDelaySecondAverageBucketCount;
-        currentSecondGameDelayMicroseconds = 0;
-        currentSecondGameDelaySamples = 0;
+        tickProfiler.finishSecond();
+        tenSecondAverageGameDelayMicroseconds = tickProfiler.publishedAverage();
+        gameDelaySecondAverageBucketCount = tickProfiler.bucketCount();
     }
 
     /**
@@ -1122,14 +1070,8 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     protected void resetGameDelay() {
         gameDelayMicroseconds = 0;
         tenSecondAverageGameDelayMicroseconds = 0;
-        Arrays.fill(gameDelaySecondAverageBuckets, 0);
-        gameDelaySecondAverageBucketIndex = 0;
+        tickProfiler.reset();
         gameDelaySecondAverageBucketCount = 0;
-        currentSecondGameDelayMicroseconds = 0;
-        currentSecondGameDelaySamples = 0;
-        currentGameDelaySecondKey = Long.MIN_VALUE;
-        lastGameDelaySampleTick = Long.MIN_VALUE;
-        lastGameDelaySampleMicroseconds = 0;
     }
 
     @Override

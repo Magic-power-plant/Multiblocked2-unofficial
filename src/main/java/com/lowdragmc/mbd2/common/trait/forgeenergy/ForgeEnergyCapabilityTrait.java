@@ -167,7 +167,7 @@ public class ForgeEnergyCapabilityTrait extends SimpleCapabilityTrait implements
      * Recipe handler that consumes or produces Forge Energy amounts.
      *
      * <p>Business goal: match integer FE recipe content against this trait's
-     * storage. Simulation uses a copied storage; commit mode mutates the real
+     * storage. Simulation reads the available budget; commit mode mutates the real
      * storage and records consumed input energy through
      * {@link RecipeConsumptionTracker}.</p>
      */
@@ -182,8 +182,7 @@ public class ForgeEnergyCapabilityTrait extends SimpleCapabilityTrait implements
         /**
          * Matches or commits FE recipe content.
          *
-         * <p>All integer entries in {@code left} are summed into one required
-         * amount. For {@link IO#IN}, matching extracts FE from storage. For output
+         * <p>Entries share the available energy budget. For {@link IO#IN}, matching extracts FE from storage. For output
          * IO, matching receives FE into storage. Returning {@code null} marks all
          * content satisfied.</p>
          *
@@ -192,27 +191,15 @@ public class ForgeEnergyCapabilityTrait extends SimpleCapabilityTrait implements
          * @param left     integer FE amounts still unsatisfied
          * @param slotName optional recipe slot name, passed to consumption
          *                 tracking
-         * @param simulate {@code true} to check using copied storage;
+         * @param simulate {@code true} to check the available energy budget;
          *                 {@code false} to mutate real storage
-         * @return one-entry list containing the remaining FE amount, or
+         * @return list of unmatched FE amounts, or
          * {@code null} when complete
          */
         @Override
         public List<Integer> handleRecipeInner(IO io, MBDRecipe recipe, List<Integer> left, @Nullable String slotName, boolean simulate) {
             if (!compatibleWith(io)) return left;
-            int required = left.stream().reduce(0, Integer::sum);
-            var capability = simulate ? storage.copy() : storage;
-            if (io == IO.IN) {
-                var extracted = capability.extractEnergy(required, simulate);
-                if (!simulate && extracted > 0) {
-                    RecipeConsumptionTracker.record(ForgeEnergyRecipeCapability.CAP, extracted, slotName);
-                }
-                required -= extracted;
-            } else {
-                var received = capability.receiveEnergy(required, simulate);
-                required -= received;
-            }
-            return required > 0 ? List.of(required) : null;
+            return storage.handleEnergyRecipe(io, left, simulate, recipeCapability, slotName, Math::toIntExact);
         }
     }
 
@@ -260,7 +247,7 @@ public class ForgeEnergyCapabilityTrait extends SimpleCapabilityTrait implements
          */
         @Override
         public IEnergyStorage mergeContents(List<IEnergyStorage> contents) {
-            return new EnergyStorageList(contents.toArray(new IEnergyStorage[0]));
+            return new ForgeEnergyAdapters.Combined(contents);
         }
     }
 }

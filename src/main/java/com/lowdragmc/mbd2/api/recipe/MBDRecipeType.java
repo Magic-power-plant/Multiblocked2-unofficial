@@ -1,7 +1,6 @@
 package com.lowdragmc.mbd2.api.recipe;
 
 import com.google.common.collect.Queues;
-import com.lowdragmc.lowdraglib.LDLib;
 import com.lowdragmc.lowdraglib.gui.editor.annotation.Configurable;
 import com.lowdragmc.lowdraglib.gui.editor.configurator.*;
 import com.lowdragmc.lowdraglib.gui.editor.data.resource.TexturesResource;
@@ -25,11 +24,9 @@ import com.lowdragmc.mbd2.api.recipe.event.RecipeUIEvent;
 import com.lowdragmc.mbd2.api.recipe.event.TransferProxyRecipeEvent;
 import com.lowdragmc.mbd2.common.gui.recipe.ingredient.ScrollablePreviewSlotsWidget;
 import com.lowdragmc.mbd2.common.machine.definition.config.event.MachineUIEvent;
-import com.lowdragmc.mbd2.integration.kubejs.recipe.MBDRecipeSchema;
 import com.lowdragmc.mbd2.utils.FormattingUtil;
 import com.lowdragmc.mbd2.utils.WidgetUtils;
 import dev.latvian.mods.rhino.util.HideFromJS;
-import dev.latvian.mods.rhino.util.RemapPrefixForJS;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
@@ -69,7 +66,6 @@ import java.util.regex.Pattern;
  * editor context.</p>
  */
 @Accessors(chain = true)
-@RemapPrefixForJS("kjs$")
 public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<CompoundTag>, IConfigurable {
     public static final MBDRecipeType DUMMY = new MBDRecipeType(MBD2.id("dummy"));
 
@@ -724,19 +720,6 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
     @HideFromJS
     public MBDRecipeBuilder recipeBuilder(ItemLike itemLike, Object... append) {
         return recipeBuilder(new ResourceLocation(itemLike.asItem().getDescriptionId()), append);
-    }
-
-    /**
-     * Creates the KubeJS-facing recipe builder schema.
-     *
-     * @return KubeJS wrapper object when KubeJS is loaded
-     * @throws UnsupportedOperationException when KubeJS integration is absent
-     */
-    public Object kjs$recipeBuilder() {
-        if (LDLib.isKubejsLoaded()) {
-            return new MBDRecipeSchema.MBDRecipeJS(this);
-        }
-        throw new UnsupportedOperationException("KubeJS is not loaded");
     }
 
     /**

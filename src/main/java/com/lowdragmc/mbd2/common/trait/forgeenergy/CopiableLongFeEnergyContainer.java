@@ -3,6 +3,7 @@ package com.lowdragmc.mbd2.common.trait.forgeenergy;
 import com.lowdragmc.lowdraglib.syncdata.IContentChangeAware;
 import com.lowdragmc.lowdraglib.syncdata.ITagSerializable;
 import com.lowdragmc.mbd2.api.capability.energy.ILongFeEnergyContainer;
+import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.LongTag;
 import net.minecraft.nbt.Tag;
@@ -14,7 +15,7 @@ import net.minecraft.nbt.Tag;
  * to non-negative values at construction. The container is side-agnostic by default; side-specific gating is handled
  * by adapter wrappers.</p>
  */
-public class CopiableLongFeEnergyContainer implements ILongFeEnergyContainer, ITagSerializable<Tag>, IContentChangeAware {
+public class CopiableLongFeEnergyContainer implements ILongFeEnergyContainer, ITagSerializable<Tag>, IContentChangeAware, RecipeEnergyBuffer {
     private Runnable onContentsChanged = () -> {
     };
 
@@ -68,6 +69,17 @@ public class CopiableLongFeEnergyContainer implements ILongFeEnergyContainer, IT
         return energyCapacity;
     }
 
+    @Override
+    public long availableForRecipe(IO io) {
+        long stored = getEnergyStored();
+        return io == IO.IN ? stored : energyCapacity - stored;
+    }
+
+    @Override
+    public void applyRecipeChange(long delta) {
+        changeEnergy(delta);
+    }
+
     /**
      * Sets stored energy after clamping and notifies listeners on change.
      *
@@ -96,8 +108,7 @@ public class CopiableLongFeEnergyContainer implements ILongFeEnergyContainer, IT
             long add = Math.min(space, energyToAdd);
             next = old + add;
         } else {
-            long remove = Math.min(old, -energyToAdd);
-            next = old - remove;
+            next = old + Math.max(-old, energyToAdd);
         }
         setEnergyStored(next);
         return next - old;

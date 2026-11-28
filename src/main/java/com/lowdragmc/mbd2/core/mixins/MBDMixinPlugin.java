@@ -32,6 +32,9 @@ public class MBDMixinPlugin implements IMixinConfigPlugin, MixinPluginShared {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.startsWith("com.lowdragmc.mbd2.core.mixins.kubejs.")) {
+            return LoadingModList.get().getModFileById("kubejs") != null;
+        }
         if (mixinClassName.contains("com.lowdragmc.mbd2.core.mixins.create")) {
             return isClassFilePresent("com.simibubi.create.compat.Mods");
         }

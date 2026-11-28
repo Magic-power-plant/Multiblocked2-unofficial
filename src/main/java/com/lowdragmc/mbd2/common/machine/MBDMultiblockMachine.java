@@ -172,15 +172,9 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
      * invalidation/recheck flow.
      */
     @Override
-    public void serverTick() {
-        long start = System.nanoTime();
-        try {
-            restoreLoadedProxyBlocks();
-            validateFormedStructureIncrementally();
-            super.serverTick();
-        } finally {
-            updateGameDelay(System.nanoTime() - start);
-        }
+    protected void beforeServerTick() {
+        restoreLoadedProxyBlocks();
+        validateFormedStructureIncrementally();
     }
 
     private void validateFormedStructureIncrementally() {
