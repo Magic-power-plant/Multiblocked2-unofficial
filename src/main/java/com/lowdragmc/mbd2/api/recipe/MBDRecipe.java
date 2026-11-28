@@ -1088,7 +1088,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
     public static record ActionResult(boolean isSuccess, @Nullable Supplier<Component> reason, float expectingRate) {
 
         public final static ActionResult SUCCESS = new ActionResult(true, null, 0);
-        public final static ActionResult FAIL_NO_REASON = new ActionResult(true, null, 0);
+        public final static ActionResult FAIL_NO_REASON = new ActionResult(false, null, 0);
 
         /**
          * Creates a failure result without a resource expectation estimate.

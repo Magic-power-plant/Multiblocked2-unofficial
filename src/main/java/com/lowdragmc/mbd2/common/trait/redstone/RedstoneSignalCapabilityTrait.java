@@ -34,7 +34,7 @@ import java.util.List;
  * state.</p>
  */
 public class RedstoneSignalCapabilityTrait extends SimpleCapabilityTrait {
-    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(RedstoneSignalCapabilityTrait.class, RecipeCapabilityTrait.MANAGED_FIELD_HOLDER);
+    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(RedstoneSignalCapabilityTrait.class, SimpleCapabilityTrait.MANAGED_FIELD_HOLDER);
 
     @Override
     public ManagedFieldHolder getFieldHolder() {

@@ -13,13 +13,17 @@ import lombok.Setter;
  * <p>The business goal is to configure how a trait participates in recipe
  * matching: input/output direction, distinct matching, slot-name routing, and
  * recipe-group isolation. Definition instances are mutable editor/configuration
- * state; runtime traits should read them from the machine thread and avoid
- * concurrent edits.</p>
+ * state. Recipe IO and recipe group are copied into instance-owned runtime
+ * values; later runtime API changes to those values do not mutate this definition.</p>
  */
 @Getter
 @Setter
 public abstract class RecipeCapabilityTraitDefinition extends TraitDefinition {
 
+    /**
+     * Default recipe IO copied into newly created runtime trait instances.
+     * Changing this definition does not change IO already assigned to a machine.
+     */
     @Configurable(name = "config.definition.trait.recipe_handler", tips = "config.definition.trait.recipe_handler.tooltip")
     private IO recipeHandlerIO = IO.IN;
 

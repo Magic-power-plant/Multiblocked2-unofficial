@@ -387,12 +387,17 @@ public class MBDGadgetsItem extends Item implements HeldItemUIFactory.IHeldItemU
                                                     style.withColor(ChatFormatting.YELLOW)
                                                             .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                                                                     Component.literal(mbdRecipe.id.toString()))))));
-                                    var modifiedRecipe = machine.doModifyRecipe(mbdRecipe);
+                                    var modification = machine.doModifyRecipeWithResult(mbdRecipe);
+                                    var modifiedRecipe = modification.recipe();
                                     if (modifiedRecipe == mbdRecipe) {
                                         serverPlayer.sendSystemMessage(Component.translatable("item.mbd2.mbd_gadgets.recipe_debugger.modified.empty"));
                                     } else if (modifiedRecipe == null) {
                                         serverPlayer.sendSystemMessage(Component.translatable("item.mbd2.mbd_gadgets.recipe_debugger.modified.failure.0"));
                                         serverPlayer.sendSystemMessage(Component.translatable("item.mbd2.mbd_gadgets.recipe_debugger.modified.failure.1"));
+                                        if (modification.failureReason() != null) {
+                                            serverPlayer.sendSystemMessage(Component.translatable("item.mbd2.mbd_gadgets.recipe_debugger.failure.reason")
+                                                    .append(modification.failureReason()));
+                                        }
                                     } else {
                                         serverPlayer.sendSystemMessage(Component.translatable("item.mbd2.mbd_gadgets.recipe_debugger.modified.has"));
                                         result = modifiedRecipe.matchRecipe(machine);
@@ -497,6 +502,10 @@ public class MBDGadgetsItem extends Item implements HeldItemUIFactory.IHeldItemU
             serverPlayer.sendSystemMessage(Component.translatable(
                     "item.mbd2.mbd_gadgets.recipe_debugger.runtime.waiting_reason",
                     logic.getWaitingReason()));
+        } else if (logic.getLastFailureReason() != null) {
+            serverPlayer.sendSystemMessage(Component.translatable(
+                    "item.mbd2.mbd_gadgets.recipe_debugger.runtime.failure_reason",
+                    logic.getLastFailureReason()));
         }
         return displayRecipe;
     }

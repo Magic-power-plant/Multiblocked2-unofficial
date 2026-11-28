@@ -11,8 +11,9 @@ import lombok.Setter;
  *
  * <p>The business goal is to configure both external Forge capability access
  * ({@link #getCapabilityIO()}) and GUI exposure ({@link #getGuiIO()}) for traits
- * such as item slots, fluid tanks, and energy buffers. Instances are mutable in
- * the editor and should be treated as read-only once runtime traits are created.</p>
+ * such as item slots, fluid tanks, and energy buffers. Capability IO values are
+ * defaults copied into independent runtime trait instances; runtime capability
+ * IO changes do not mutate this editor definition.</p>
  */
 @Getter
 @Setter

@@ -47,7 +47,7 @@ import java.util.ArrayList;
  * thread.</p>
  */
 public class LongFeEnergyCapabilityTrait extends SimpleCapabilityTrait implements IAutoIOTrait {
-    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(LongFeEnergyCapabilityTrait.class, RecipeCapabilityTrait.MANAGED_FIELD_HOLDER);
+    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(LongFeEnergyCapabilityTrait.class, SimpleCapabilityTrait.MANAGED_FIELD_HOLDER);
 
     /**
      * Returns the sync-data field holder for long FE traits.

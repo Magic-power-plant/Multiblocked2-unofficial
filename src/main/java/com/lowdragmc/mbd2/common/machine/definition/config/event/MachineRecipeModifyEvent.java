@@ -21,7 +21,7 @@ import java.util.Optional;
  * {@link #recipe} to {@code null}, which callers treat as unavailable.
  */
 @Getter
-public class MachineRecipeModifyEvent extends MachineEvent {
+public class MachineRecipeModifyEvent extends MachineRecipeFailureEvent {
     /**
      * Mutable recipe candidate. A {@code null} value rejects the recipe.
      */
@@ -42,6 +42,11 @@ public class MachineRecipeModifyEvent extends MachineEvent {
     public MachineRecipeModifyEvent(MBDMachine machine, MBDRecipe recipe) {
         super(machine);
         this.recipe = recipe;
+    }
+
+    @Override
+    protected void reject() {
+        this.recipe = null;
     }
 
     @Override

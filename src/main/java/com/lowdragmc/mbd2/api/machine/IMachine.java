@@ -488,6 +488,47 @@ public interface IMachine extends IRecipeCapabilityHolder {
     }
 
     /**
+     * Applies recipe modification while retaining an optional player-visible rejection reason.
+     * <p>
+     * The default implementation preserves the legacy {@link #doModifyRecipe(MBDRecipe)} contract and supplies no
+     * reason. Machines with custom rejection mechanics can override this method without changing existing callers.
+     *
+     * @param recipe candidate recipe
+     * @return modified recipe, or a rejected result with an optional display reason
+     */
+    @Nonnull
+    default RecipeModificationResult doModifyRecipeWithResult(@Nonnull MBDRecipe recipe) {
+        // Always dispatch through the legacy method so existing machine subclasses keep their overrides.
+        consumeRecipeModificationFailureReason();
+        MBDRecipe modified = doModifyRecipe(recipe);
+        Component failureReason = consumeRecipeModificationFailureReason();
+        return new RecipeModificationResult(modified, modified == null ? failureReason : null);
+    }
+
+    /**
+     * Consumes the reason recorded by the most recent legacy {@link #doModifyRecipe(MBDRecipe)} call.
+     * Implementations that record event reasons must clear the returned value so it cannot leak into another recipe.
+     *
+     * @return pending reason, or {@code null} when unavailable or unsupported
+     */
+    @Nullable
+    default Component consumeRecipeModificationFailureReason() {
+        return null;
+    }
+
+    /**
+     * Result of machine-side recipe modification.
+     *
+     * @param recipe       modified recipe, or {@code null} when rejected
+     * @param failureReason optional reason shown when {@code recipe} is {@code null}
+     */
+    record RecipeModificationResult(@Nullable MBDRecipe recipe, @Nullable Component failureReason) {
+        public boolean isSuccess() {
+            return recipe != null;
+        }
+    }
+
+    /**
      * Modifies a candidate recipe before setup.
      *
      * <p>Business goal: apply overclocking, tier checks, chance changes, or other

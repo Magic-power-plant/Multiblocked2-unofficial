@@ -300,6 +300,9 @@ public class RecipeThreadTrait implements ITrait {
         for (ThreadedRecipeLogic logic : extraThreads) {
             if (logic.isWaiting()) return logic;
         }
+        for (ThreadedRecipeLogic logic : extraThreads) {
+            if (logic.getLastFailureReason() != null) return logic;
+        }
         return machineLogic;
     }
 
@@ -321,6 +324,9 @@ public class RecipeThreadTrait implements ITrait {
             if (logic.isWaiting()) return logic;
         }
         if (machineLogic.isWaiting()) return machineLogic;
+        for (ThreadedRecipeLogic logic : extraThreads) {
+            if (logic.getLastFailureReason() != null) return logic;
+        }
         return machineLogic;
     }
 

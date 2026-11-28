@@ -20,7 +20,7 @@ import java.util.Optional;
 @Getter
 @Cancelable
 @LDLRegister(name = "MachineBeforeRecipeWorkingEvent", group = "MachineEvent")
-public class MachineBeforeRecipeWorkingEvent extends MachineEvent {
+public class MachineBeforeRecipeWorkingEvent extends MachineRecipeFailureEvent {
     /**
      * Recipe that is about to start working.
      */
@@ -39,6 +39,11 @@ public class MachineBeforeRecipeWorkingEvent extends MachineEvent {
     public MachineBeforeRecipeWorkingEvent(MBDMachine machine, MBDRecipe recipe) {
         super(machine);
         this.recipe = recipe;
+    }
+
+    @Override
+    protected void reject() {
+        setCanceled(true);
     }
 
     @Override

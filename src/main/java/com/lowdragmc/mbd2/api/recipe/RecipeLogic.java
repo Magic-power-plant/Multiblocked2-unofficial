@@ -123,6 +123,16 @@ public class RecipeLogic implements IEnhancedManaged {
     @Getter
     private Component waitingReason = null;
     /**
+     * Last reason that prevented a candidate from being selected or started. Unlike {@link #waitingReason}, this can
+     * be present while the logic remains idle because no recipe has been selected yet.
+     */
+    @Nullable
+    @DropSaved
+    @Persisted
+    @DescSynced
+    @Getter
+    private Component lastFailureReason = null;
+    /**
      * unsafe, it may not be found from {@link RecipeManager}. Do not index it.
      */
     @Nullable
@@ -210,6 +220,7 @@ public class RecipeLogic implements IEnhancedManaged {
         duration = 0;
         fuelTime = 0;
         lastFailedMatches = null;
+        lastFailureReason = null;
         consumeInputsAfterWorking = false;
         setStatus(Status.IDLE);
     }
@@ -417,18 +428,40 @@ public class RecipeLogic implements IEnhancedManaged {
      * reached {@link Status#WORKING}
      */
     protected boolean checkMatchedRecipeAvailable(MBDRecipe match) {
-        var modified = machine.doModifyRecipe(match);
-        if (modified != null) {
-            if (modified.checkConditions(this).isSuccess() &&
-                    modified.matchRecipe(machine).isSuccess() &&
-                    modified.matchTickRecipe(machine).isSuccess()) {
-                setupRecipe(modified);
-            }
-            if (lastRecipe != null && getStatus() == Status.WORKING) {
-                lastOriginRecipe = match;
-                lastFailedMatches = null;
-                return true;
-            }
+        var modification = machine.doModifyRecipeWithResult(match);
+        var modified = modification.recipe();
+        if (modified == null) {
+            recordFailureReason(modification.failureReason());
+            return false;
+        }
+
+        var result = modified.checkConditions(this);
+        if (!result.isSuccess()) {
+            recordFailureReason(result);
+            return false;
+        }
+        result = modified.matchRecipe(machine);
+        if (!result.isSuccess()) {
+            recordFailureReason(result);
+            return false;
+        }
+        result = modified.matchTickRecipe(machine);
+        if (!result.isSuccess()) {
+            recordFailureReason(result);
+            return false;
+        }
+
+        Component previousFailureReason = lastFailureReason;
+        setupRecipe(modified);
+        if (lastRecipe != null && getStatus() == Status.WORKING) {
+            lastOriginRecipe = match;
+            lastFailedMatches = null;
+            lastFailureReason = null;
+            return true;
+        }
+        // Keep the highest-priority explained rejection instead of replacing it during a later setup attempt.
+        if (previousFailureReason != null) {
+            lastFailureReason = previousFailureReason;
         }
         return false;
     }
@@ -447,7 +480,9 @@ public class RecipeLogic implements IEnhancedManaged {
         Status last = this.status;
         assert lastRecipe != null;
         if (consumeInputsAfterWorking) {
-            if (!lastRecipe.matchRecipe(machine).isSuccess()) {
+            var matchResult = lastRecipe.matchRecipe(machine);
+            if (!matchResult.isSuccess()) {
+                recordFailureReason(matchResult);
                 interruptRecipe();
                 return;
             }
@@ -465,13 +500,13 @@ public class RecipeLogic implements IEnhancedManaged {
                     progress++;
                     totalContinuousRunningTime++;
                 } else {
-                    setWaiting(result.reason().get());
+                    setWaiting(result.reason() == null ? null : result.reason().get());
                 }
             } else {
-                setWaiting(Component.translatable("mbd2.recipe_logic.insufficient_fuel"));
+                setWaiting(lastFailureReason != null ? lastFailureReason : Component.translatable("mbd2.recipe_logic.insufficient_fuel"));
             }
         } else {
-            setWaiting(result.reason().get());
+            setWaiting(result.reason() == null ? null : result.reason().get());
         }
         if (isWaiting()) {
             doDamping();
@@ -583,6 +618,7 @@ public class RecipeLogic implements IEnhancedManaged {
      */
     public void findAndHandleRecipe() {
         lastFailedMatches = null;
+        lastFailureReason = null;
         // try to execute last recipe if possible
         if (!recipeDirty && lastRecipe != null &&
                 lastRecipe.matchRecipe(this.machine).isSuccess() &&
@@ -681,13 +717,16 @@ public class RecipeLogic implements IEnhancedManaged {
     public boolean handleFuelRecipe() {
         if (!needFuel() || fuelTime > 0) return true;
         lastFuelRecipe = null;
+        lastFailureReason = null;
         var fuelRecipes = machine.getRecipeTypes().stream()
                 .flatMap(recipeType -> recipeType.searchFuelRecipe(getRecipeManager(), machine).stream())
                 .sorted(Comparator.comparingInt(r -> r.priority))
                 .toList();
         for (MBDRecipe recipe : fuelRecipes) {
             recipe = getMachine().modifyFuelRecipe(recipe);
-            if (recipe.checkConditions(this).isSuccess()) {
+            if (recipe == null) continue;
+            var conditionResult = recipe.checkConditions(this);
+            if (conditionResult.isSuccess()) {
                 var inputResult = recipe.handleRecipeIOWithResult(IO.IN, this.machine);
                 if (!inputResult.success()) {
                     continue;
@@ -695,7 +734,10 @@ public class RecipeLogic implements IEnhancedManaged {
                 fuelMaxTime = recipe.duration;
                 fuelTime = fuelMaxTime;
                 lastFuelRecipe = recipe;
+                lastFailureReason = null;
                 machine.onRecipeInputsConsumed(recipe, inputResult.consumption(), false);
+            } else {
+                recordFailureReason(conditionResult);
             }
             if (fuelTime > 0) return true;
         }
@@ -743,6 +785,7 @@ public class RecipeLogic implements IEnhancedManaged {
      *               server ticks
      */
     public void setupRecipe(MBDRecipe recipe) {
+        lastFailureReason = null;
         if (handleFuelRecipe()) {
             if (machine.beforeWorking(recipe)) {
                 setStatus(Status.IDLE);
@@ -763,10 +806,13 @@ public class RecipeLogic implements IEnhancedManaged {
                 }
                 recipeDirty = false;
                 lastRecipe = recipe;
+                lastFailureReason = null;
                 setStatus(Status.WORKING);
                 progress = 0;
                 duration = recipe.duration;
             }
+        } else {
+            recordFailureReason(Component.translatable("mbd2.recipe_logic.insufficient_fuel"));
         }
     }
 
@@ -808,6 +854,34 @@ public class RecipeLogic implements IEnhancedManaged {
         setStatus(Status.WAITING);
         waitingReason = reason;
         machine.onWaiting();
+    }
+
+    /**
+     * Sets the last candidate/setup failure shown by external diagnostics without forcing the logic into waiting.
+     * This is intended for custom machine mechanics and event bridges. A successful setup or a fresh search clears it.
+     *
+     * @param reason formatted or literal reason; {@code null} clears the diagnostic
+     */
+    public void setLastFailureReason(@Nullable Component reason) {
+        this.lastFailureReason = reason;
+    }
+
+    /**
+     * Retains the first explained rejection in the current candidate search, preserving priority order.
+     */
+    protected void recordFailureReason(@Nullable Component reason) {
+        if (lastFailureReason == null && reason != null) {
+            lastFailureReason = reason;
+        }
+    }
+
+    /**
+     * Evaluates a lazy action reason only when it is needed and the action actually failed.
+     */
+    protected void recordFailureReason(@Nullable MBDRecipe.ActionResult result) {
+        if (lastFailureReason == null && result != null && !result.isSuccess() && result.reason() != null) {
+            recordFailureReason(result.reason().get());
+        }
     }
 
     /**
@@ -942,8 +1016,10 @@ public class RecipeLogic implements IEnhancedManaged {
             }
             if (!recipeDirty && machine.alwaysTryModifyRecipe()) {
                 if (lastOriginRecipe != null) {
-                    var modified = machine.doModifyRecipe(lastOriginRecipe);
+                    var modification = machine.doModifyRecipeWithResult(lastOriginRecipe);
+                    var modified = modification.recipe();
                     if (modified == null) {
+                        recordFailureReason(modification.failureReason());
                         markLastRecipeDirty();
                     } else {
                         lastRecipe = modified;

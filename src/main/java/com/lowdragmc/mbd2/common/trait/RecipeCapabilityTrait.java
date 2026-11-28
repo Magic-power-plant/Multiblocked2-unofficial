@@ -3,6 +3,7 @@ package com.lowdragmc.mbd2.common.trait;
 import com.lowdragmc.lowdraglib.syncdata.IEnhancedManaged;
 import com.lowdragmc.lowdraglib.syncdata.ISubscription;
 import com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced;
+import com.lowdragmc.lowdraglib.syncdata.annotation.DropSaved;
 import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.syncdata.field.FieldManagedStorage;
 import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
@@ -14,6 +15,7 @@ import lombok.Getter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -29,6 +31,12 @@ import java.util.stream.Collectors;
  */
 public abstract class RecipeCapabilityTrait implements ITrait, IEnhancedManaged {
     public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(RecipeCapabilityTrait.class);
+
+    /** Recipe IO assigned to this machine's trait instance. */
+    @DropSaved
+    @Persisted
+    @DescSynced
+    private IO handlerIO;
 
     /** Recipe group assigned to this machine's trait instance. */
     @Persisted
@@ -52,6 +60,7 @@ public abstract class RecipeCapabilityTrait implements ITrait, IEnhancedManaged 
     public RecipeCapabilityTrait(MBDMachine machine, RecipeCapabilityTraitDefinition definition) {
         this.machine = machine;
         this.definition = definition;
+        this.handlerIO = Objects.requireNonNull(definition.getRecipeHandlerIO(), "definition recipe handler IO");
         this.recipeGroup = RecipeGroup.normalizeOrDefault(definition.getRecipeGroup());
     }
 
@@ -110,12 +119,37 @@ public abstract class RecipeCapabilityTrait implements ITrait, IEnhancedManaged 
     }
 
     /**
-     * Returns the recipe IO direction configured for this trait.
+     * Returns the recipe IO direction assigned to this machine's trait instance.
      *
-     * @return configured handler IO, such as input, output, both, or none
+     * @return instance handler IO, such as input, output, both, or none
      */
     public IO getHandlerIO() {
-        return getDefinition().getRecipeHandlerIO();
+        return handlerIO;
+    }
+
+    /**
+     * Changes recipe IO only for this machine's trait instance.
+     *
+     * <p>The definition is left untouched. The owning machine and any related
+     * multiblock controllers rebuild their recipe-handler indexes and invalidate
+     * cached recipe searches so the new direction takes effect immediately.</p>
+     *
+     * @param handlerIO new non-null recipe IO direction
+     */
+    public void setHandlerIO(IO handlerIO) {
+        var newHandlerIO = Objects.requireNonNull(handlerIO, "handlerIO");
+        if (this.handlerIO == newHandlerIO) return;
+        this.handlerIO = newHandlerIO;
+        if (machine != null) {
+            machine.onTraitHandlerIOChanged();
+        }
+    }
+
+    /**
+     * Restores this instance's recipe IO from its definition default.
+     */
+    public void resetHandlerIO() {
+        setHandlerIO(getDefinition().getRecipeHandlerIO());
     }
 
     /**

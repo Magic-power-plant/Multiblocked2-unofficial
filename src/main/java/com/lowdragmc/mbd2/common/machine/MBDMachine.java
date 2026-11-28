@@ -19,6 +19,7 @@ import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.blockentity.IMachineBlockEntity;
 import com.lowdragmc.mbd2.api.capability.recipe.*;
 import com.lowdragmc.mbd2.api.machine.IMachine;
+import com.lowdragmc.mbd2.api.machine.IMultiPart;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.recipe.IRecipeSearchResultListener;
@@ -141,6 +142,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     @DescSynced
     private final RecipeLogic recipeLogic;
     private final Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> recipeCapabilitiesProxy;
+    private final ThreadLocal<Component> recipeModificationFailureReason = new ThreadLocal<>();
     @Nonnull
     @DropSaved
     @Persisted
@@ -604,6 +606,37 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
             }
         }
         RecipeCapabilitiesProxyCompat.apply(recipeCapabilitiesProxy);
+    }
+
+    /**
+     * Rebuilds recipe-handler indexes after an instance trait changes its IO.
+     * Related multiblock controllers are refreshed as well because they index
+     * handlers owned by their parts. A visited set protects nested structures
+     * from accidental controller cycles.
+     */
+    public void onTraitHandlerIOChanged() {
+        onTraitHandlerIOChanged(Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private void onTraitHandlerIOChanged(Set<MBDMachine> visited) {
+        if (!visited.add(this)) return;
+        initCapabilitiesProxy();
+        RecipeThreadTrait recipeThread = RecipeThreadTrait.get(this);
+        if (recipeThread != null) {
+            for (RecipeLogic logic : recipeThread.getRecipeLogics()) {
+                logic.markLastRecipeDirty();
+            }
+        } else {
+            recipeLogic.markLastRecipeDirty();
+        }
+        markDirty();
+        if (this instanceof IMultiPart part) {
+            for (var controller : part.getControllers()) {
+                if (controller instanceof MBDMachine controllerMachine) {
+                    controllerMachine.onTraitHandlerIOChanged(visited);
+                }
+            }
+        }
     }
 
     /**
@@ -1147,7 +1180,12 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     public @Nullable MBDRecipe modifyFuelRecipe(MBDRecipe recipe) {
         var event = new MachineFuelRecipeModifyEvent(this, recipe);
         MinecraftForge.EVENT_BUS.post(event.postCustomEvent());
-        if (event.isCanceled()) return null;
+        if (event.isCanceled() || event.getRecipe() == null) {
+            if (event.getFailureReason() != null) {
+                getCurrentRecipeLogic().setLastFailureReason(event.getFailureReason());
+            }
+            return null;
+        }
         return event.getRecipe();
     }
 
@@ -1159,16 +1197,33 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     @Nullable
     @Override
     public MBDRecipe doModifyRecipe(@NotNull MBDRecipe recipe) {
+        recipeModificationFailureReason.remove();
         var before = new MachineRecipeModifyEvent.Before(this, recipe);
         MinecraftForge.EVENT_BUS.post(before.postCustomEvent());
         recipe = before.getRecipe();
         if (before.isCanceled() || recipe == null) {
+            if (recipe == null) {
+                recipeModificationFailureReason.set(before.getFailureReason());
+            }
             return recipe;
         }
         recipe = IMachine.super.doModifyRecipe(recipe);
         var after = new MachineRecipeModifyEvent.After(this, recipe);
         MinecraftForge.EVENT_BUS.post(after.postCustomEvent());
-        return after.getRecipe();
+        recipe = after.getRecipe();
+        if (recipe == null) {
+            Component reason = after.getFailureReason() != null ? after.getFailureReason() : before.getFailureReason();
+            recipeModificationFailureReason.set(reason);
+        }
+        return recipe;
+    }
+
+    @Nullable
+    @Override
+    public Component consumeRecipeModificationFailureReason() {
+        Component reason = recipeModificationFailureReason.get();
+        recipeModificationFailureReason.remove();
+        return reason;
     }
 
     /**
@@ -1274,6 +1329,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
         var event = new MachineBeforeRecipeWorkingEvent(this, recipe);
         MinecraftForge.EVENT_BUS.post(event.postCustomEvent());
         if (event.isCanceled()) {
+            getCurrentRecipeLogic().setLastFailureReason(event.getFailureReason());
             return true;
         }
         return IMachine.super.beforeWorking(recipe);
@@ -1285,6 +1341,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
         var event = new MachineOnRecipeWorkingEvent(this, logic.getLastRecipe(), logic.getProgress());
         MinecraftForge.EVENT_BUS.post(event.postCustomEvent());
         if (event.isCanceled()) {
+            getCurrentRecipeLogic().setLastFailureReason(event.getFailureReason());
             return true;
         }
         return IMachine.super.onWorking();

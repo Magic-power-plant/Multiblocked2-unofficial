@@ -4,6 +4,7 @@ import com.lowdragmc.mbd2.common.machine.definition.config.event.*;
 import dev.latvian.mods.kubejs.event.EventGroup;
 import dev.latvian.mods.kubejs.event.EventJS;
 import lombok.Getter;
+import net.minecraft.network.chat.Component;
 
 /**
  * KubeJS event group and JS-facing wrappers for block-based MBD machine events.
@@ -45,6 +46,14 @@ public class MBDMachineEvents {
         public MachineBeforeRecipeWorkingEventJS(MachineBeforeRecipeWorkingEvent event) {
             super(event);
         }
+
+        public void fail(String reason) {
+            event.fail(reason);
+        }
+
+        public void fail(Component reason) {
+            event.fail(reason);
+        }
     }
 
     public static class MachineClientTickEventJS extends MachineEventJS<MachineClientTickEvent> {
@@ -80,6 +89,14 @@ public class MBDMachineEvents {
     public static class MachineOnRecipeWorkingEventJS extends MachineEventJS<MachineOnRecipeWorkingEvent> {
         public MachineOnRecipeWorkingEventJS(MachineOnRecipeWorkingEvent event) {
             super(event);
+        }
+
+        public void fail(String reason) {
+            event.fail(reason);
+        }
+
+        public void fail(Component reason) {
+            event.fail(reason);
         }
     }
 
@@ -123,6 +140,14 @@ public class MBDMachineEvents {
         public MachineFuelRecipeModifyEventJS(MachineFuelRecipeModifyEvent event) {
             super(event);
         }
+
+        public void fail(String reason) {
+            event.fail(reason);
+        }
+
+        public void fail(Component reason) {
+            event.fail(reason);
+        }
     }
 
     public static class MachineFuelBurningFinishEventJS extends MachineEventJS<MachineFuelBurningFinishEvent> {
@@ -135,11 +160,27 @@ public class MBDMachineEvents {
         public MachineRecipeModifyEventBeforeJS(MachineRecipeModifyEvent.Before event) {
             super(event);
         }
+
+        public void fail(String reason) {
+            event.fail(reason);
+        }
+
+        public void fail(Component reason) {
+            event.fail(reason);
+        }
     }
 
     public static class MachineRecipeModifyEventAfterJS extends MachineEventJS<MachineRecipeModifyEvent.After> {
         public MachineRecipeModifyEventAfterJS(MachineRecipeModifyEvent.After event) {
             super(event);
+        }
+
+        public void fail(String reason) {
+            event.fail(reason);
+        }
+
+        public void fail(Component reason) {
+            event.fail(reason);
         }
     }
 

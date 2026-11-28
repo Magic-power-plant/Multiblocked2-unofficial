@@ -83,7 +83,7 @@ import java.util.Set;
  */
 @Getter
 public class MEPatternInputTrait extends SimpleCapabilityTrait implements IGridConnectedBlockEntity, InternalInventoryHost, PatternContainer, ICraftingProvider {
-    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(MEPatternInputTrait.class, RecipeCapabilityTrait.MANAGED_FIELD_HOLDER);
+    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(MEPatternInputTrait.class, SimpleCapabilityTrait.MANAGED_FIELD_HOLDER);
     private static final String NBT_PATTERNS = "patterns";
     private static final String NBT_AE_INPUTS = "aeInputs";
     private static final String NBT_ITEM_STORAGE = "itemStorage";

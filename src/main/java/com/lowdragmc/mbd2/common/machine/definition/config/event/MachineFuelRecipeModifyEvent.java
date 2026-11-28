@@ -23,7 +23,7 @@ import java.util.Optional;
 @Getter
 @Cancelable
 @LDLRegister(name = "MachineFuelRecipeModifyEvent", group = "MachineEvent")
-public class MachineFuelRecipeModifyEvent extends MachineEvent {
+public class MachineFuelRecipeModifyEvent extends MachineRecipeFailureEvent {
     /**
      * Mutable fuel recipe candidate. A {@code null} value rejects the recipe.
      */
@@ -44,6 +44,12 @@ public class MachineFuelRecipeModifyEvent extends MachineEvent {
     public MachineFuelRecipeModifyEvent(MBDMachine machine, MBDRecipe recipe) {
         super(machine);
         this.recipe = recipe;
+    }
+
+    @Override
+    protected void reject() {
+        this.recipe = null;
+        setCanceled(true);
     }
 
     @Override

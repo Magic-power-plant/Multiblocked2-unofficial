@@ -36,7 +36,7 @@ import java.util.UUID;
  */
 @Getter
 public class ManaAndArtificeEldrinCapabilityTrait extends SimpleCapabilityTrait implements IEldrinCapacitorTile {
-    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(ManaAndArtificeEldrinCapabilityTrait.class, RecipeCapabilityTrait.MANAGED_FIELD_HOLDER);
+    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(ManaAndArtificeEldrinCapabilityTrait.class, SimpleCapabilityTrait.MANAGED_FIELD_HOLDER);
 
     @Override
     public ManagedFieldHolder getFieldHolder() {

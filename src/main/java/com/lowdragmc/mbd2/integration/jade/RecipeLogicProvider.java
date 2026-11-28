@@ -5,6 +5,7 @@ import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.machine.IMachine;
 import com.lowdragmc.mbd2.common.machine.MBDMachine;
 import com.lowdragmc.mbd2.common.machine.definition.config.event.MachineJadeTooltipEvent;
+import com.lowdragmc.mbd2.common.trait.recipethread.RecipeThreadTrait;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -64,13 +65,20 @@ public class RecipeLogicProvider implements IBlockComponentProvider, IServerData
             if (data.contains("fuel")) {
                 var fuel = data.getInt("fuel");
                 var maxFuel = data.getInt("maxFuel");
-                tooltip.add(new ProgressElement(fuel * 1f / maxFuel,
-                        Component.literal("%.2f / %.2f ".formatted(fuel / 20f, maxFuel / 20f)).withStyle(ChatFormatting.WHITE),
-                        new ProgressStyle().color(ColorPattern.ORANGE.color), boxStyle, true));
+                if (maxFuel > 0) {
+                    tooltip.add(new ProgressElement(fuel * 1f / maxFuel,
+                            Component.literal("%.2f / %.2f ".formatted(fuel / 20f, maxFuel / 20f)).withStyle(ChatFormatting.WHITE),
+                            new ProgressStyle().color(ColorPattern.ORANGE.color), boxStyle, true));
+                }
             }
             if (data.contains("waitingReason")) {
                 var reason = Component.Serializer.fromJson(data.getString("waitingReason"));
-                tooltip.add(reason);
+                if (reason != null) tooltip.add(reason);
+            } else if (data.contains("failureReason")) {
+                var reason = Component.Serializer.fromJson(data.getString("failureReason"));
+                if (reason != null) {
+                    tooltip.add(Component.translatable("mbd2.recipe_logic.failure_reason", reason));
+                }
             }
         }
     }
@@ -81,17 +89,26 @@ public class RecipeLogicProvider implements IBlockComponentProvider, IServerData
             var tag = new CompoundTag();
             if (!machine.runRecipeLogic()) return;
             var recipeLogic = machine.getRecipeLogic();
+            if (machine instanceof MBDMachine mbdMachine) {
+                RecipeThreadTrait trait = RecipeThreadTrait.get(mbdMachine);
+                if (trait != null) {
+                    recipeLogic = trait.getRecipeLogicForExternalDisplay();
+                }
+            }
             tag.putString("status", recipeLogic.getStatus().name());
             if (recipeLogic.getDuration() > 0) {
                 tag.putInt("progress", recipeLogic.getProgress());
                 tag.putInt("duration", recipeLogic.getDuration());
             }
-            if (recipeLogic.needFuel()) {
+            // HUD collection must stay read-only; needFuel() may consume vanilla fallback fuel.
+            if (recipeLogic.getFuelMaxTime() > 0) {
                 tag.putInt("fuel", recipeLogic.getFuelTime());
                 tag.putInt("maxFuel", recipeLogic.getFuelMaxTime());
             }
             if (recipeLogic.isWaiting() && recipeLogic.getWaitingReason() != null) {
                 tag.putString("waitingReason", Component.Serializer.toJson(recipeLogic.getWaitingReason()));
+            } else if (recipeLogic.getLastFailureReason() != null) {
+                tag.putString("failureReason", Component.Serializer.toJson(recipeLogic.getLastFailureReason()));
             }
             data.put("recipe_logic", tag);
         });

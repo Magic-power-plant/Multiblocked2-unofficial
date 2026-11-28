@@ -54,6 +54,20 @@ public abstract class RecipeHandlerTrait<CONTENT> implements IRecipeHandlerTrait
     }
 
     /**
+     * Changes recipe IO on the owning machine's trait instance.
+     *
+     * @param handlerIO new recipe IO direction
+     */
+    public void setHandlerIO(IO handlerIO) {
+        trait.setHandlerIO(handlerIO);
+    }
+
+    /** Restores the owning trait's definition default for this machine only. */
+    public void resetHandlerIO() {
+        trait.resetHandlerIO();
+    }
+
+    /**
      * Returns whether this handler should be considered distinct during recipe matching.
      *
      * @return owning trait's distinct flag
