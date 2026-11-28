@@ -27,6 +27,7 @@ import com.lowdragmc.mbd2.client.renderer.MultiblockInWorldPreviewRenderer;
 import com.lowdragmc.mbd2.common.machine.definition.MultiblockMachineDefinition;
 import com.lowdragmc.mbd2.common.machine.definition.config.ConfigPartSettings;
 import com.lowdragmc.mbd2.common.machine.definition.config.event.*;
+import com.lowdragmc.mbd2.common.trait.recipethread.RecipeThreadTrait;
 import com.lowdragmc.mbd2.config.ConfigHolder;
 import com.lowdragmc.mbd2.common.capability.recipe.RecipeCapabilitiesProxyCompat;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -741,8 +742,12 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
         setFormed(false);
         this.isFormedValid = false;
         getMultiblockState().clearCommittedCache();
-        // reset recipe Logic
-        getRecipeLogic().resetRecipeLogic();
+        RecipeThreadTrait recipeThread = RecipeThreadTrait.get(this);
+        if (recipeThread == null) {
+            getRecipeLogic().resetRecipeLogic();
+        } else {
+            recipeThread.resetRecipeLogics();
+        }
         var invalidParts = List.copyOf(parts);
         // clear parts
         for (IMultiPart part : invalidParts) {

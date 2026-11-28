@@ -15,6 +15,7 @@ import com.lowdragmc.mbd2.common.machine.MBDMachine;
 import com.lowdragmc.mbd2.common.trait.item.ItemSlotCapabilityTrait;
 import com.lowdragmc.mbd2.config.ConfigHolder;
 import com.lowdragmc.mbd2.common.trait.recipethread.RecipeThreadTraitDefinition;
+import com.mojang.logging.LogUtils;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.Util;
@@ -27,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraftforge.common.ForgeHooks;
 import org.jetbrains.annotations.VisibleForTesting;
+import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -48,6 +50,9 @@ import java.util.function.Predicate;
  * recipes; setup and IO handling return to the game thread.</p>
  */
 public class RecipeLogic implements IEnhancedManaged {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int SEARCH_FAILURE_RETRY_DELAY_TICKS = 20;
+
     @Getter
     private final FieldManagedStorage syncStorage = new FieldManagedStorage(this);
     public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(RecipeLogic.class);
@@ -189,6 +194,8 @@ public class RecipeLogic implements IEnhancedManaged {
     protected long totalContinuousRunningTime;
     @Nullable
     protected CompletableFuture<List<MBDRecipe>> completableFuture = null;
+    /** Remaining server ticks before another recipe search may be started after a handling failure. */
+    private int recipeSearchRetryTicks;
 
     /**
      * Creates recipe logic for a machine.
@@ -212,6 +219,7 @@ public class RecipeLogic implements IEnhancedManaged {
      * restored.</p>
      */
     public void resetRecipeLogic() {
+        cancelPendingSearch();
         interruptRecipe();
         recipeDirty = false;
         lastRecipe = null;
@@ -219,9 +227,13 @@ public class RecipeLogic implements IEnhancedManaged {
         progress = 0;
         duration = 0;
         fuelTime = 0;
+        fuelMaxTime = 0;
+        lastFuelRecipe = null;
+        totalContinuousRunningTime = 0;
         lastFailedMatches = null;
         lastFailureReason = null;
         consumeInputsAfterWorking = false;
+        recipeSearchRetryTicks = 0;
         setStatus(Status.IDLE);
     }
 
@@ -379,6 +391,9 @@ public class RecipeLogic implements IEnhancedManaged {
      * counters, pending async search state, and machine callbacks.</p>
      */
     public void serverTick() {
+        if (recipeSearchRetryTicks > 0) {
+            recipeSearchRetryTicks--;
+        }
         if (!isSuspend()) {
             if (!isIdle() && lastRecipe != null) {
                 if (progress < duration) {
@@ -405,13 +420,15 @@ public class RecipeLogic implements IEnhancedManaged {
             if (fuelTime == 0) {
                 getMachine().onFuelBurningFinish(lastFuelRecipe);
             }
-        } else {
-            if (isSuspend()) {
-                if (completableFuture != null) {
-                    completableFuture.cancel(true);
-                    completableFuture = null;
-                }
-            }
+        } else if (isSuspend()) {
+            cancelPendingSearch();
+        }
+    }
+
+    private void cancelPendingSearch() {
+        if (completableFuture != null) {
+            completableFuture.cancel(false);
+            completableFuture = null;
         }
     }
 
@@ -617,6 +634,7 @@ public class RecipeLogic implements IEnhancedManaged {
      * {@link #setupRecipe(MBDRecipe)}, and resets {@link #recipeDirty}.</p>
      */
     public void findAndHandleRecipe() {
+        if (recipeSearchRetryTicks > 0) return;
         lastFailedMatches = null;
         lastFailureReason = null;
         // try to execute last recipe if possible
@@ -646,9 +664,11 @@ public class RecipeLogic implements IEnhancedManaged {
                     try {
                         var matches = lastFuture.join().stream().filter(match -> match.matchRecipe(machine).isSuccess()).toList();
                         handleSearchingRecipes(matches);
-                    } catch (Throwable throwable) {
-                        // if error occurred, schedule a new async task.
-                        completableFuture = supplyAsyncSearchingTask();
+                    } catch (RuntimeException e) {
+                        lastFailedMatches = null;
+                        recipeSearchRetryTicks = SEARCH_FAILURE_RETRY_DELAY_TICKS;
+                        LOGGER.error("Failed to handle asynchronous recipe search for machine at {}; retrying in {} ticks",
+                                machine.getPos(), SEARCH_FAILURE_RETRY_DELAY_TICKS, e);
                     }
                 } else {
                     handleSearchingRecipes(searchRecipe());

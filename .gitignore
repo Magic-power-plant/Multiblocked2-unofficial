@@ -21,4 +21,5 @@ classes/
 /.codex-tmp/
 /externalLog/
 /logs/
+__pycache__/
 docs/

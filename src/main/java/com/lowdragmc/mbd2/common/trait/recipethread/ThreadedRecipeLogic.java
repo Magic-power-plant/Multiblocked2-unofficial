@@ -2,6 +2,7 @@ package com.lowdragmc.mbd2.common.trait.recipethread;
 
 import com.lowdragmc.lowdraglib.syncdata.annotation.DropSaved;
 import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
 import com.lowdragmc.mbd2.api.machine.IMachine;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
@@ -21,6 +22,13 @@ import java.util.Set;
  * state and is expected to tick on the logical server thread, not on a Java background thread.</p>
  */
 public class ThreadedRecipeLogic extends RecipeLogic {
+    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER =
+            new ManagedFieldHolder(ThreadedRecipeLogic.class, RecipeLogic.MANAGED_FIELD_HOLDER);
+
+    @Override
+    public ManagedFieldHolder getFieldHolder() {
+        return MANAGED_FIELD_HOLDER;
+    }
 
     private final int threadId;
 

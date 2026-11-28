@@ -1,14 +1,24 @@
 package com.lowdragmc.mbd2.common.trait.recipethread;
 
+import com.lowdragmc.lowdraglib.syncdata.IEnhancedManaged;
+import com.lowdragmc.lowdraglib.syncdata.ITagSerializable;
+import com.lowdragmc.lowdraglib.syncdata.accessor.IManagedAccessor;
 import com.lowdragmc.lowdraglib.syncdata.annotation.DropSaved;
+import com.lowdragmc.lowdraglib.syncdata.annotation.LazyManaged;
 import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib.syncdata.field.FieldManagedStorage;
+import com.lowdragmc.lowdraglib.syncdata.field.ManagedFieldHolder;
 import com.lowdragmc.mbd2.api.machine.IMachine;
+import com.lowdragmc.mbd2.api.machine.IMultiController;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
 import com.lowdragmc.mbd2.common.machine.MBDMachine;
 import com.lowdragmc.mbd2.common.trait.ITrait;
 import com.lowdragmc.mbd2.common.trait.TraitDefinition;
 import com.mojang.logging.LogUtils;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -31,15 +41,24 @@ import javax.annotation.Nullable;
  * <p>The trait owns scheduling side effects such as creating/removing extra lanes when the definition changes,
  * assigning candidate recipes to lanes, and preventing duplicate recipe starts when configured.</p>
  */
-public class RecipeThreadTrait implements ITrait {
+public class RecipeThreadTrait implements ITrait, IEnhancedManaged {
     private static final Logger LOGGER = LogUtils.getLogger();
+    public static final ManagedFieldHolder MANAGED_FIELD_HOLDER = new ManagedFieldHolder(RecipeThreadTrait.class);
 
     private final MBDMachine machine;
     private final RecipeThreadTraitDefinition definition;
-
-    @DropSaved
-    @Persisted
+    private final FieldManagedStorage syncStorage = new FieldManagedStorage(this);
     private final List<ThreadedRecipeLogic> extraThreads = new ArrayList<>();
+
+    /**
+     * LDLib 1.0.50 cannot round-trip a collection whose children are IManaged with constructor-bound runtime state.
+     * This adapter keeps the live lane instances (and therefore machine/threadId) intact while using each lane's own
+     * managed holder for its persisted fields.
+     */
+    @DropSaved
+    @LazyManaged
+    @Persisted(key = "extraThreads")
+    private final ExtraThreadsState persistedExtraThreads = new ExtraThreadsState();
 
     private boolean allowlistDirty = true;
     private boolean lastOriginalWorking;
@@ -67,11 +86,45 @@ public class RecipeThreadTrait implements ITrait {
         updateThreads();
     }
 
+    @Override
+    public ManagedFieldHolder getFieldHolder() {
+        return MANAGED_FIELD_HOLDER;
+    }
+
+    @Override
+    public FieldManagedStorage getSyncStorage() {
+        return syncStorage;
+    }
+
+    @Override
+    public void onChanged() {
+        machine.onChanged();
+    }
+
+    @Override
+    public void scheduleRenderUpdate() {
+        machine.scheduleRenderUpdate();
+    }
+
     /**
      * Requests recipe lane assignments to be recomputed before the next tick/search.
      */
     public void markRecipeAssignmentDirty() {
         allowlistDirty = true;
+    }
+
+    public void resetRecipeLogics() {
+        RecipeThreadContext.runWith(machine, 0, machine.getRecipeLogic()::resetRecipeLogic);
+        for (ThreadedRecipeLogic logic : extraThreads) {
+            RecipeThreadContext.runWith(machine, logic.getThreadId(), logic::resetRecipeLogic);
+            logic.setExternalRecipeBlocklist(Set.of());
+        }
+        candidateRecipeIdsLowercase = List.of();
+        assignedRecipeIdLowercaseByThread = List.of();
+        lastCandidateRecipeCount = 0;
+        applyAssignmentsToExtraThreads(List.of());
+        markRecipeAssignmentDirty();
+        onChanged();
     }
 
     /**
@@ -113,6 +166,7 @@ public class RecipeThreadTrait implements ITrait {
             refreshSchedulingConfig();
             if (updateThreads()) {
                 allowlistDirty = true;
+                onChanged();
             }
             refreshThreadRecipeFilters(Math.max(1, definition.maxThreads));
             if (allowlistDirty) {
@@ -182,7 +236,9 @@ public class RecipeThreadTrait implements ITrait {
         }
 
         while (extraThreads.size() < targetExtra) {
-            extraThreads.add(new ThreadedRecipeLogic(machine, extraThreads.size() + 1));
+            var lane = new ThreadedRecipeLogic(machine, extraThreads.size() + 1);
+            lane.getSyncStorage().init();
+            extraThreads.add(lane);
             changed = true;
         }
 
@@ -205,6 +261,10 @@ public class RecipeThreadTrait implements ITrait {
     public void serverTick() {
         try {
             RecipeThreadContext.clearIfMachine(machine);
+            if (machine instanceof IMultiController controller
+                    && (!controller.isFormed() || !controller.isFormedValid())) {
+                return;
+            }
             refreshSchedulingConfig();
             boolean originalWorking = machine.getRecipeLogic().isWorking();
             if (lastOriginalWorking != originalWorking) {
@@ -214,6 +274,7 @@ public class RecipeThreadTrait implements ITrait {
             boolean threadsChanged = updateThreads();
             if (threadsChanged) {
                 allowlistDirty = true;
+                onChanged();
             }
             int totalThreads = Math.max(1, definition.maxThreads);
             List<RecipeThreadFilter> filters = refreshThreadRecipeFilters(totalThreads);
@@ -262,6 +323,11 @@ public class RecipeThreadTrait implements ITrait {
             if (allowlistDirty) {
                 updateThreadRecipeAllowlists();
                 allowlistDirty = false;
+            }
+            for (var lane : extraThreads) {
+                for (var field : lane.getSyncStorage().getNonLazyFields()) {
+                    field.update();
+                }
             }
         } catch (RuntimeException e) {
             handleTickFailure("serverTick", e);
@@ -682,6 +748,37 @@ public class RecipeThreadTrait implements ITrait {
         if (threadId == 0) return machine.getRecipeLogic();
         if (threadId < 1 || threadId > extraThreads.size()) return null;
         return extraThreads.get(threadId - 1);
+    }
+
+    private final class ExtraThreadsState implements ITagSerializable<CompoundTag> {
+        @Override
+        public CompoundTag serializeNBT() {
+            CompoundTag tag = new CompoundTag();
+            ListTag lanes = new ListTag();
+            for (ThreadedRecipeLogic logic : extraThreads) {
+                CompoundTag laneTag = IManagedAccessor.readManagedFields(logic, new CompoundTag());
+                laneTag.putInt("threadId", logic.getThreadId());
+                lanes.add(laneTag);
+            }
+            tag.put("lanes", lanes);
+            return tag;
+        }
+
+        @Override
+        public void deserializeNBT(CompoundTag tag) {
+            updateThreads();
+            ListTag lanes = tag.getList("lanes", Tag.TAG_COMPOUND);
+            for (int index = 0; index < lanes.size(); index++) {
+                CompoundTag laneTag = lanes.getCompound(index);
+                int threadId = laneTag.contains("threadId", Tag.TAG_INT)
+                        ? laneTag.getInt("threadId")
+                        : index + 1;
+                if (getLogicByThreadId(threadId) instanceof ThreadedRecipeLogic logic) {
+                    IManagedAccessor.writePersistedFields(laneTag, logic.getSyncStorage().getPersistedFields());
+                }
+            }
+            markRecipeAssignmentDirty();
+        }
     }
 
     private boolean ownsRecipeLogic(RecipeLogic logic) {

@@ -28,7 +28,8 @@
     "lowdraglib.SearchEngineMixin",
     "lowdraglib.SceneWidgetRenderedCoreMixin",
     "lowdraglib.WorldSceneRendererRenderMixin",
-    "fusion.ConnectingBakedModelMixin"
+    "fusion.ConnectingBakedModelMixin",
+    "fusion.SurroundingBlockCacheMixin"
   ],
   "mixins": [
     "ChunkMixin",
@@ -47,6 +48,7 @@
     "manaandartifice.MBDMachineEldrinPlacementMixin",
     "manaandartifice.MachineBlockEntityEldrinMixin",
     "lowdraglib.AbstractContainerMenuMixin",
+    "lowdraglib.FluidStackMixin",
     "lowdraglib.ItemStackTransferMixin",
     "lowdraglib.ModularUIContainerMixin",
     "lowdraglib.NumberAccessorMixin",

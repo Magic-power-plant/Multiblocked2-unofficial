@@ -68,11 +68,18 @@ final class RecipeThreadContext {
      * @param runnable action to execute; exceptions are propagated after cleanup
      */
     static void runWith(MBDMachine machine, int threadId, Runnable runnable) {
+        var previousMachine = MACHINE.get();
+        var previousThreadId = THREAD_ID.get();
         set(machine, threadId);
         try {
             runnable.run();
         } finally {
-            clearIfMachine(machine);
+            if (previousMachine == null) {
+                MACHINE.remove();
+                THREAD_ID.remove();
+            } else {
+                set(previousMachine, previousThreadId);
+            }
         }
     }
 }
