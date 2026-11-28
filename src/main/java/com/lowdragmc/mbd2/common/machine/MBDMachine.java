@@ -1,5 +1,6 @@
 package com.lowdragmc.mbd2.common.machine;
 
+import com.google.common.collect.ImmutableTable;
 import com.google.common.collect.Table;
 import com.google.common.collect.Tables;
 import com.lowdragmc.lowdraglib.LDLib;
@@ -141,7 +142,7 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
     @Persisted
     @DescSynced
     private final RecipeLogic recipeLogic;
-    private final Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> recipeCapabilitiesProxy;
+    private volatile Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> recipeCapabilitiesProxy = ImmutableTable.of();
     private final ThreadLocal<Component> recipeModificationFailureReason = new ThreadLocal<>();
     @Nonnull
     @DropSaved
@@ -239,7 +240,6 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
         } else {
             throw new RuntimeException("Root storage of MBDMachine's holder must be MultiManagedStorage");
         }
-        recipeCapabilitiesProxy = Tables.newCustomTable(new EnumMap<>(IO.class), HashMap::new);
         machineState = definition.stateMachine().getRootState().name();
         // trait initialization
         recipeLogic = createRecipeLogic(args);
@@ -596,16 +596,23 @@ public class MBDMachine implements IMachine, IEnhancedManaged, ICapabilityProvid
      * Initialize the capabilities proxy for recipe logic. see {@link IRecipeCapabilityHolder#getRecipeCapabilitiesProxy()}
      */
     public void initCapabilitiesProxy() {
-        recipeCapabilitiesProxy.clear();
+        Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> handlers = Tables.newCustomTable(new EnumMap<>(IO.class), HashMap::new);
+        collectRecipeHandlers(handlers);
+        RecipeCapabilitiesProxyCompat.apply(handlers);
+        var snapshot = ImmutableTable.<IO, RecipeCapability<?>, List<IRecipeHandler<?>>>builder();
+        for (var cell : handlers.cellSet()) {
+            snapshot.put(cell.getRowKey(), cell.getColumnKey(), List.copyOf(cell.getValue()));
+        }
+        recipeCapabilitiesProxy = snapshot.build();
+    }
+
+    protected void collectRecipeHandlers(Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> handlers) {
         for (var trait : additionalTraits) {
             for (var recipeHandlerTrait : trait.getRecipeHandlerTraits()) {
-                if (!recipeCapabilitiesProxy.contains(recipeHandlerTrait.getHandlerIO(), recipeHandlerTrait.getRecipeCapability())) {
-                    recipeCapabilitiesProxy.put(recipeHandlerTrait.getHandlerIO(), recipeHandlerTrait.getRecipeCapability(), new ArrayList<>());
-                }
-                recipeCapabilitiesProxy.get(recipeHandlerTrait.getHandlerIO(), recipeHandlerTrait.getRecipeCapability()).add(recipeHandlerTrait);
+                handlers.row(recipeHandlerTrait.getHandlerIO()).computeIfAbsent(recipeHandlerTrait.getRecipeCapability(),
+                        capability -> new ArrayList<>()).add(recipeHandlerTrait);
             }
         }
-        RecipeCapabilitiesProxyCompat.apply(recipeCapabilitiesProxy);
     }
 
     /**

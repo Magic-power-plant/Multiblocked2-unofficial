@@ -24,6 +24,9 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.Util;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -121,6 +124,32 @@ class RecipeLogic100kMachineStressTest {
 
     private static Content normalContent(int amount) {
         return new Content(amount, false, 1, 0);
+    }
+
+    @Test
+    void comparesInlineAndDispatchedMatchingOnQuiescentMachines() {
+        StressTestSupport.requireStressScale();
+        warmUpRecipePath();
+        var machines = createMachines();
+        StressTestSupport.measure("single-candidate-inline-match", 1, machines.length, () -> {
+            for (var machine : machines) matchCandidate(machine);
+        });
+        StressTestSupport.measure("single-candidate-dispatched-match", 1, machines.length, () -> {
+            var pending = new ArrayList<CompletableFuture<Void>>(256);
+            for (int start = 0; start < machines.length; start += 256) {
+                for (int index = start; index < Math.min(start + 256, machines.length); index++) {
+                    var machine = machines[index];
+                    pending.add(CompletableFuture.runAsync(() -> matchCandidate(machine), Util.backgroundExecutor()));
+                }
+                pending.forEach(CompletableFuture::join);
+                pending.clear();
+            }
+        });
+    }
+
+    private static void matchCandidate(StressMachine machine) {
+        requireSuccess(STRESS_RECIPE.matchRecipe(machine), "normal candidate match");
+        requireSuccess(STRESS_RECIPE.matchTickRecipe(machine), "tick candidate match");
     }
 
     private static Content tickContent(int amount) {

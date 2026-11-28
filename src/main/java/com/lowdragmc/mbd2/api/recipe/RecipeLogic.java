@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Runtime state machine that finds, starts, ticks, waits, finishes, and
@@ -564,8 +565,7 @@ public class RecipeLogic implements IEnhancedManaged {
      * Searches recipe types while rejecting known-ineligible candidates before capability simulation.
      *
      * <p>This extension point lets specialized recipe logics constrain stable searches by recipe metadata. The
-     * predicate can run on the background executor when asynchronous searching is enabled and must therefore use
-     * thread-safe snapshots.</p>
+     * predicate and capability simulation run on the logical server thread.</p>
      *
      * @param candidateFilter cheap predicate applied before {@link MBDRecipe#matchRecipe}
      * @return matching candidates in global priority order
@@ -650,9 +650,9 @@ public class RecipeLogic implements IEnhancedManaged {
             lastRecipe = null;
             lastOriginRecipe = null;
             if (completableFuture == null) {
-                // try to search recipe in threads.
-                if (ConfigHolder.asyncRecipeSearching) {
-                    completableFuture = supplyAsyncSearchingTask();
+                var snapshot = ConfigHolder.asyncRecipeSearching ? captureSearchTask() : null;
+                if (snapshot != null) {
+                    completableFuture = CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("Searching recipes", snapshot), Util.backgroundExecutor());
                 } else {
                     handleSearchingRecipes(searchRecipe());
                 }
@@ -679,16 +679,13 @@ public class RecipeLogic implements IEnhancedManaged {
     }
 
     /**
-     * Starts an asynchronous candidate-recipe search.
-     *
-     * <p>Thread safety: the task runs on Minecraft's background executor and
-     * should only perform recipe lookup. The caller remains responsible for
-     * handling returned recipes and mutating machine state on the game thread.</p>
-     *
-     * @return future that completes with candidate recipes in search order
+     * Captures an optional search task on the server thread. Its computation may only read
+     * immutable snapshot data. Live machine, handler and recipe manager access belongs on the
+     * server thread. Returning null uses the ordinary synchronous search.
      */
-    private CompletableFuture<List<MBDRecipe>> supplyAsyncSearchingTask() {
-        return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("Searching recipes", this::searchRecipe), Util.backgroundExecutor());
+    @Nullable
+    protected Supplier<List<MBDRecipe>> captureSearchTask() {
+        return null;
     }
 
     /**

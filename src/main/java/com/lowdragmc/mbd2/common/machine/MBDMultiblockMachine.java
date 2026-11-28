@@ -1,5 +1,6 @@
 package com.lowdragmc.mbd2.common.machine;
 
+import com.google.common.collect.Table;
 import com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced;
 import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.syncdata.annotation.RequireRerender;
@@ -11,6 +12,8 @@ import com.lowdragmc.mbd2.api.blockentity.ProxyPartBlockEntity;
 import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import com.lowdragmc.mbd2.api.capability.recipe.IRecipeCapabilityHolder;
 import com.lowdragmc.mbd2.api.capability.recipe.IRecipeHandlerTrait;
+import com.lowdragmc.mbd2.api.capability.recipe.IRecipeHandler;
+import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.capability.recipe.RecipeHandlerSlotsProxy;
 import com.lowdragmc.mbd2.api.machine.IMachine;
 import com.lowdragmc.mbd2.api.machine.IMultiController;
@@ -29,7 +32,6 @@ import com.lowdragmc.mbd2.common.machine.definition.config.ConfigPartSettings;
 import com.lowdragmc.mbd2.common.machine.definition.config.event.*;
 import com.lowdragmc.mbd2.common.trait.recipethread.RecipeThreadTrait;
 import com.lowdragmc.mbd2.config.ConfigHolder;
-import com.lowdragmc.mbd2.common.capability.recipe.RecipeCapabilitiesProxyCompat;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -613,10 +615,9 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
      * For a formed multiblock, it will collect all the recipe handlers from all parts.
      */
     @Override
-    public void initCapabilitiesProxy() {
-        super.initCapabilitiesProxy();
+    protected void collectRecipeHandlers(Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> capabilitiesProxy) {
+        super.collectRecipeHandlers(capabilitiesProxy);
         if (isFormed()) {
-            var capabilitiesProxy = getRecipeCapabilitiesProxy();
             Map<Long, IO> ioMap = getMultiblockState().getFormedMatchContext().getOrDefault("ioMap", Long2ObjectMaps.emptyMap());
             Map<Long, Set<String>> slots = getMultiblockState().getFormedMatchContext().getOrDefault("slots", Long2ObjectMaps.emptyMap());
             for (IMultiPart part : getParts()) {
@@ -640,7 +641,6 @@ public class MBDMultiblockMachine extends MBDMachine implements IMultiController
                 }
             }
         }
-        RecipeCapabilitiesProxyCompat.apply(getRecipeCapabilitiesProxy());
     }
 
     /**

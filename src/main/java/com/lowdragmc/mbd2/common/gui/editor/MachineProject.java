@@ -32,10 +32,8 @@ import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 /**
  * Base editor project for block-backed MBD machine definitions.
@@ -309,11 +307,7 @@ public class MachineProject implements IProject {
      * Replaces a file using an atomic move when the filesystem supports it, with a same-filesystem replacement fallback.
      */
     protected static void moveAtomically(Path source, Path target) throws IOException {
-        try {
-            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
+        PatternFileStore.moveAtomically(source, target);
     }
 
     private static String safeTempPrefix(String fileName) {

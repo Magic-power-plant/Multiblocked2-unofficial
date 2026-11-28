@@ -26,6 +26,7 @@ import com.lowdragmc.mbd2.api.pattern.predicates.PredicateFluids;
 import com.lowdragmc.mbd2.api.pattern.predicates.PredicateStates;
 import com.lowdragmc.mbd2.common.gui.editor.MachineEditor;
 import com.lowdragmc.mbd2.common.gui.editor.MultiblockMachineProject;
+import com.lowdragmc.mbd2.common.gui.editor.PatternLimits;
 import com.lowdragmc.mbd2.utils.ControllerBlockInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
@@ -197,12 +198,7 @@ public class MultiblockAreaPanel extends WidgetGroup {
                     new GuiTextureGroup(
                             ColorPattern.T_GRAY.rectTexture().setRadius(5),
                             new TextTexture("editor.machine.multiblock.area_panel.generatePattern.button.0")),
-                    cd -> {
-                        DialogWidget.showNotification(Editor.INSTANCE,
-                                "editor.machine.multiblock.area_panel.generatePattern.button.0.title",
-                                "editor.machine.multiblock.area_panel.generatePattern.button.0.info");
-                        generatePattern();
-                    })
+                    cd -> generatePattern())
                     .setHoverTooltips(Component.translatable("mbd2.multiblock_area.generate_pattern.tooltip"))
                     .setHoverTexture(
                             ColorPattern.WHITE.borderTexture(1).setRadius(5),
@@ -275,6 +271,7 @@ public class MultiblockAreaPanel extends WidgetGroup {
      * pattern grid.</p>
      */
     public void generateShapeInfo() {
+        if (!validateSelection()) return;
         var minX = Math.min(runtime.area.from.getX(), runtime.area.to.getX());
         var minY = Math.min(runtime.area.from.getY(), runtime.area.to.getY());
         var minZ = Math.min(runtime.area.from.getZ(), runtime.area.to.getZ());
@@ -289,15 +286,15 @@ public class MultiblockAreaPanel extends WidgetGroup {
         var blockInfos = new BlockInfo[maxX - minX + 1][maxY - minY + 1][maxZ - minZ + 1];
         var level = Minecraft.getInstance().level;
         assert level != null;
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    var pos = new BlockPos(x, y, z);
+        for (int x = 0; x < blockInfos.length; x++) {
+            for (int y = 0; y < blockInfos[x].length; y++) {
+                for (int z = 0; z < blockInfos[x][y].length; z++) {
+                    var pos = new BlockPos(minX + x, minY + y, minZ + z);
                     var blockInfo = BlockInfo.fromBlockState(level.getBlockState(pos));
                     if (pos.equals(controllerPos)) {
                         blockInfo = new ControllerBlockInfo(controllerFace);
                     }
-                    blockInfos[x - minX][y - minY][z - minZ] = blockInfo;
+                    blockInfos[x][y][z] = blockInfo;
                 }
             }
         }
@@ -314,6 +311,7 @@ public class MultiblockAreaPanel extends WidgetGroup {
      * and notifies the pattern panel.</p>
      */
     public void generatePattern() {
+        if (!validateSelection()) return;
         var minX = Math.min(runtime.area.from.getX(), runtime.area.to.getX());
         var minY = Math.min(runtime.area.from.getY(), runtime.area.to.getY());
         var minZ = Math.min(runtime.area.from.getZ(), runtime.area.to.getZ());
@@ -329,10 +327,10 @@ public class MultiblockAreaPanel extends WidgetGroup {
         var blockPlaceholders = new BlockPlaceholder[maxX - minX + 1][maxY - minY + 1][maxZ - minZ + 1];
         var addNewResource = false;
         var level = Minecraft.getInstance().level;
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    var blockPos = new BlockPos(x, y, z);
+        for (int x = 0; x < blockPlaceholders.length; x++) {
+            for (int y = 0; y < blockPlaceholders[x].length; y++) {
+                for (int z = 0; z < blockPlaceholders[x][y].length; z++) {
+                    var blockPos = new BlockPos(minX + x, minY + y, minZ + z);
                     var predicateResource = project.getPredicateResource();
                     BlockPlaceholder holder;
                     if (blockPos.equals(controllerPos)) {
@@ -363,7 +361,7 @@ public class MultiblockAreaPanel extends WidgetGroup {
 
                         holder = BlockPlaceholder.create(predicateResource, Either.left(id));
                     }
-                    blockPlaceholders[x - minX][y - minY][z - minZ] = holder;
+                    blockPlaceholders[x][y][z] = holder;
                 }
             }
         }
@@ -372,6 +370,15 @@ public class MultiblockAreaPanel extends WidgetGroup {
         }
         project.setBlockPlaceholders(blockPlaceholders);
         patternPanel.onBlockPlaceholdersChanged();
+        DialogWidget.showNotification(Editor.INSTANCE, "editor.machine.multiblock.area_panel.generatePattern.button.0.title",
+                "editor.machine.multiblock.area_panel.generatePattern.button.0.info");
+    }
+
+    private boolean validateSelection() {
+        if (PatternLimits.fitsSelection(runtime.area.from, runtime.area.to)) return true;
+        DialogWidget.showNotification(Editor.INSTANCE, "editor.machine.multiblock.area_panel.generatePattern.button.0.title",
+                "mbd2.multiblock_area.selection_too_large");
+        return false;
     }
 
     private static String toStateKey(BlockState state) {

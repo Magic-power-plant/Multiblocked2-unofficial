@@ -14,10 +14,12 @@ import com.lowdragmc.mbd2.api.pattern.MultiblockShapeInfo;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.blockentity.MachineBlockEntity;
 import com.lowdragmc.mbd2.common.gui.editor.MultiblockMachineProject;
+import com.lowdragmc.mbd2.common.gui.editor.PatternLimits;
 import com.lowdragmc.mbd2.common.gui.editor.multiblock.MultiblockShapeInfoPanel;
 import com.lowdragmc.mbd2.utils.ControllerBlockInfo;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -36,6 +38,7 @@ import java.util.ArrayList;
  */
 @Getter
 public class ShapeInfoList extends DraggableScrollableWidgetGroup {
+    private static final int MAX_AUTO_PREVIEWS = 16;
     private final MultiblockShapeInfoPanel panel;
     @Nullable
     private MultiblockShapeInfo selectedShapeInfo;
@@ -62,11 +65,13 @@ public class ShapeInfoList extends DraggableScrollableWidgetGroup {
      */
     public void reloadShapeInfos() {
         clearAllWidgets();
+        selectedShapeInfo = null;
         var level = panel.getLevel();
         level.clear();
         var offset = new BlockPos(0, 0, 0);
         var shapes = new ArrayList<>(panel.getProject().getMultiblockShapeInfos());
         var isBuiltin = shapes.isEmpty();
+        long folded = 0;
         if (isBuiltin) {
             var blockPattern = MultiblockMachineProject.createBlockPattern(
                     panel.getProject().getBlockPlaceholders(),
@@ -74,9 +79,15 @@ public class ShapeInfoList extends DraggableScrollableWidgetGroup {
                     panel.getProject().getAisleRepetitions(),
                     panel.getProject().getDefinition(),
                     true);
-            for (int[] repetitions : blockPattern.getAisleRepetitionCombinations()) {
-                shapes.add(new MultiblockShapeInfo(blockPattern.getPreview(repetitions)));
+            long remainingCells = PatternLimits.MAX_PATTERN_CELLS;
+            for (int[] repetitions : blockPattern.getAisleRepetitionCombinations(MAX_AUTO_PREVIEWS)) {
+                long cells = blockPattern.getPreviewCellCount(repetitions);
+                if (cells <= remainingCells) {
+                    shapes.add(new MultiblockShapeInfo(blockPattern.getPreview(repetitions)));
+                    remainingCells -= cells;
+                }
             }
+            folded = blockPattern.getRepetitionCombinationCount() - shapes.size();
         }
         for (int i = 0; i < shapes.size(); i++) {
             var shapeInfo = shapes.get(i);
@@ -128,6 +139,12 @@ public class ShapeInfoList extends DraggableScrollableWidgetGroup {
                             .setWidth(selectableWidgetGroup.getSizeWidth())));
             offset = offset.offset(1000, 0, 1000);
             addWidget(selectableWidgetGroup);
+        }
+        if (folded > 0) {
+            int width = getSizeWidth() - 4;
+            addWidget(new ImageWidget(0, shapes.isEmpty() ? 3 : 16 + shapes.size() * 82, width, 16,
+                    new TextTexture(Component.translatable("mbd2.multiblock_shape_info.folded", folded).getString())
+                            .setWidth(width).setType(TextTexture.TextType.ROLL)));
         }
     }
 

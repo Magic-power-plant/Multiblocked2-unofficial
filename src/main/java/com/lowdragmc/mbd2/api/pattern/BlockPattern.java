@@ -403,13 +403,15 @@ public class BlockPattern {
      * @return defensive repeat-count arrays in deterministic aisle order
      */
     public List<int[]> getAisleRepetitionCombinations() {
-        if (aisleRepetitionRanges.length == 0) {
-            return List.of(new int[0]);
-        }
-        int combinationCount = Math.toIntExact(getRepetitionCombinationCount());
+        return getAisleRepetitionCombinations(Integer.MAX_VALUE);
+    }
+
+    public List<int[]> getAisleRepetitionCombinations(int limit) {
+        if (limit <= 0) return List.of();
+        int combinationCount = (int) Math.min(limit, getRepetitionCombinationCount());
         var combinations = new ArrayList<int[]>(combinationCount);
         int[] current = Arrays.stream(aisleRepetitionRanges).mapToInt(range -> range[0]).toArray();
-        while (true) {
+        while (combinations.size() < combinationCount) {
             combinations.add(current.clone());
             int aisle = current.length - 1;
             while (aisle >= 0 && current[aisle] == aisleRepetitionRanges[aisle][1]) {
@@ -417,10 +419,16 @@ public class BlockPattern {
                 aisle--;
             }
             if (aisle < 0) {
-                return List.copyOf(combinations);
+                break;
             }
             current[aisle]++;
         }
+        return List.copyOf(combinations);
+    }
+
+    public long getPreviewCellCount(int[] repetitions) {
+        validateRepetitionSelection(repetitions);
+        return Arrays.stream(repetitions).asLongStream().sum() * thumbLength * palmLength;
     }
 
     /**

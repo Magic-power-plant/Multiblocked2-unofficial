@@ -905,6 +905,8 @@
   "editor.machine.multiblock.multiblock_shape_info.description": "描述",
   "editor.machine.multiblock.multiblock_shape_info.description.tips": "XEI页面中显示的描述",
   "editor.machine.multiblock.multiblock_shape_info.remove": "移除形状信息",
+  "mbd2.multiblock_shape_info.folded": "已折叠 %s 个超出预览限制的自动组合",
+  "mbd2.multiblock_area.selection_too_large": "请缩小选区，每轴最多 512 格，总计最多 1,000,000 格。",
   "mbd2.jei.multiblock_info": "多方块信息",
   "ldlib.renderer.kubejs": "自定义 Java / KubeJS 渲染器",
   "custom_renderer.renderer_name": "渲染器 ID",

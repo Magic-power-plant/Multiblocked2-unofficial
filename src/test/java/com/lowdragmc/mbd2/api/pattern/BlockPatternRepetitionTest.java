@@ -17,6 +17,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BlockPatternRepetitionTest {
 
     @Test
+    void boundsPreviewEnumerationWithoutTruncatingMatchingRanges() {
+        var pattern = new BlockPattern(new TraceabilityPredicate[][][]{
+                {{new TraceabilityPredicate().setController()}}, {{new TraceabilityPredicate()}}
+        }, structureDirections(), new int[][]{{1, 1}, {1, 4096}}, new int[5]);
+        assertEquals(4096, pattern.getRepetitionCombinationCount());
+        var previews = pattern.getAisleRepetitionCombinations(16);
+        assertEquals(16, previews.size());
+        assertArrayEquals(new int[]{1, 1}, previews.get(0));
+        assertArrayEquals(new int[]{1, 16}, previews.get(15));
+        assertEquals(17, pattern.getPreviewCellCount(previews.get(15)));
+        assertTrue(pattern.getAisleRepetitionCombinations(0).isEmpty());
+    }
+
+    @Test
     void rejectsInvalidRepeatRanges() {
         assertThrows(IllegalArgumentException.class, () -> BlockPattern.validateAisleRepetitionRange(0, 1));
         assertThrows(IllegalArgumentException.class, () -> BlockPattern.validateAisleRepetitionRange(-1, 1));

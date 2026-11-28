@@ -15,12 +15,48 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecipeLogicSearchRetryTest {
+
+    @Test
+    void consumesDetachedSearchResultsWithoutCallingLiveSearch() {
+        boolean previous = ConfigHolder.asyncRecipeSearching;
+        try {
+            ConfigHolder.asyncRecipeSearching = true;
+            var logic = new SearchProbeLogic(new ProbeMachine()) {
+                @Override
+                protected Supplier<List<MBDRecipe>> captureSearchTask() {
+                    return List::of;
+                }
+            };
+            logic.findAndHandleRecipe();
+            assertTrue(logic.completableFuture.join().isEmpty());
+            logic.findAndHandleRecipe();
+            assertNull(logic.completableFuture);
+            assertEquals(0, ((SearchProbeLogic) logic).searchCount);
+        } finally {
+            ConfigHolder.asyncRecipeSearching = previous;
+        }
+    }
+
+    @Test
+    void enablingAsyncOnExistingConfigsStillRunsLiveHandlerSearchInline() {
+        boolean previous = ConfigHolder.asyncRecipeSearching;
+        try {
+            ConfigHolder.asyncRecipeSearching = true;
+            var logic = new SearchProbeLogic(new ProbeMachine());
+            logic.findAndHandleRecipe();
+            assertEquals(1, logic.searchCount);
+            assertNull(logic.completableFuture);
+        } finally {
+            ConfigHolder.asyncRecipeSearching = previous;
+        }
+    }
 
     @Test
     void resetDiscardsPendingSearchAndFuelState() {
@@ -76,7 +112,7 @@ class RecipeLogicSearchRetryTest {
         }
     }
 
-    private static final class SearchProbeLogic extends RecipeLogic {
+    private static class SearchProbeLogic extends RecipeLogic {
         private int searchCount;
 
         private SearchProbeLogic(IMachine machine) {

@@ -22,6 +22,7 @@ import com.lowdragmc.mbd2.api.pattern.predicates.PredicateFluids;
 import com.lowdragmc.mbd2.api.pattern.predicates.PredicateStates;
 import com.lowdragmc.mbd2.api.pattern.predicates.SimplePredicate;
 import com.lowdragmc.mbd2.common.gui.editor.MultiblockMachineProject;
+import com.lowdragmc.mbd2.common.gui.editor.PatternLimits;
 import com.lowdragmc.mbd2.common.gui.editor.PredicateResource;
 import com.lowdragmc.mbd2.common.gui.editor.multiblock.BlockPlaceholder;
 import com.mojang.datafixers.util.Either;
@@ -579,6 +580,9 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
     private static PatternBuildResult buildPattern(Level level, Selection selection, Direction facing, PredicateResource predicateResource) {
         BlockPos first = selection.first().orElseThrow();
         BlockPos second = selection.second().orElseThrow();
+        if (!PatternLimits.fitsSelection(first, second)) {
+            return PatternBuildResult.failure(Component.translatable("mbd2.multiblock_area.selection_too_large"));
+        }
         int minX = Math.min(first.getX(), second.getX());
         int minY = Math.min(first.getY(), second.getY());
         int minZ = Math.min(first.getZ(), second.getZ());
@@ -593,15 +597,12 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
         BlockPos controllerPos = null;
         int createdPredicates = 0;
 
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    BlockPos pos = new BlockPos(x, y, z);
+        for (int localX = 0; localX < sizeX; localX++) {
+            for (int localY = 0; localY < sizeY; localY++) {
+                for (int localZ = 0; localZ < sizeZ; localZ++) {
+                    BlockPos pos = new BlockPos(minX + localX, minY + localY, minZ + localZ);
                     BlockState state = level.getBlockState(pos);
                     Block block = state.getBlock();
-                    int localX = x - minX;
-                    int localY = y - minY;
-                    int localZ = z - minZ;
 
                     if (block == Blocks.STRUCTURE_BLOCK) {
                         if (controllerPos != null) {

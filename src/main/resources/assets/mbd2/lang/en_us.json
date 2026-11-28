@@ -906,6 +906,8 @@
   "editor.machine.multiblock.multiblock_shape_info.description": "description",
   "editor.machine.multiblock.multiblock_shape_info.description.tips": "description displayed in XEI page",
   "editor.machine.multiblock.multiblock_shape_info.remove": "remove shape info",
+  "mbd2.multiblock_shape_info.folded": "%s additional auto-previews folded (preview limit)",
+  "mbd2.multiblock_area.selection_too_large": "Select at most 512 blocks per axis and 1,000,000 blocks in total.",
   "mbd2.jei.multiblock_info": "Multiblock Info",
   "ldlib.renderer.kubejs": "Custom Java / KubeJS renderer",
   "custom_renderer.renderer_name": "Renderer ID",

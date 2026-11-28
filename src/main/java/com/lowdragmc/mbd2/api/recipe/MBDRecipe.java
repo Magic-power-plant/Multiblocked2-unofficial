@@ -1012,13 +1012,14 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @param io       side whose handlers should be notified
      */
     public void handlePre(Map<RecipeCapability<?>, List<Content>> contents, IRecipeCapabilityHolder holder, IO io) {
+        var proxies = holder.getRecipeCapabilitiesProxy();
         contents.forEach(((capability, tuples) -> {
-            if (holder.getRecipeCapabilitiesProxy().contains(io, capability)) {
-                for (IRecipeHandler<?> capabilityProxy : holder.getRecipeCapabilitiesProxy().get(io, capability)) {
+            if (proxies.contains(io, capability)) {
+                for (IRecipeHandler<?> capabilityProxy : proxies.get(io, capability)) {
                     capabilityProxy.preWorking(holder, io, this);
                 }
-            } else if (holder.getRecipeCapabilitiesProxy().contains(IO.BOTH, capability)) {
-                for (IRecipeHandler<?> capabilityProxy : holder.getRecipeCapabilitiesProxy().get(IO.BOTH, capability)) {
+            } else if (proxies.contains(IO.BOTH, capability)) {
+                for (IRecipeHandler<?> capabilityProxy : proxies.get(IO.BOTH, capability)) {
                     capabilityProxy.preWorking(holder, io, this);
                 }
             }
@@ -1033,13 +1034,14 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @param io       side whose handlers should be notified
      */
     public void handlePost(Map<RecipeCapability<?>, List<Content>> contents, IRecipeCapabilityHolder holder, IO io) {
+        var proxies = holder.getRecipeCapabilitiesProxy();
         contents.forEach(((capability, tuples) -> {
-            if (holder.getRecipeCapabilitiesProxy().contains(io, capability)) {
-                for (IRecipeHandler<?> capabilityProxy : holder.getRecipeCapabilitiesProxy().get(io, capability)) {
+            if (proxies.contains(io, capability)) {
+                for (IRecipeHandler<?> capabilityProxy : proxies.get(io, capability)) {
                     capabilityProxy.postWorking(holder, io, this);
                 }
-            } else if (holder.getRecipeCapabilitiesProxy().contains(IO.BOTH, capability)) {
-                for (IRecipeHandler<?> capabilityProxy : holder.getRecipeCapabilitiesProxy().get(IO.BOTH, capability)) {
+            } else if (proxies.contains(IO.BOTH, capability)) {
+                for (IRecipeHandler<?> capabilityProxy : proxies.get(IO.BOTH, capability)) {
                     capabilityProxy.postWorking(holder, io, this);
                 }
             }

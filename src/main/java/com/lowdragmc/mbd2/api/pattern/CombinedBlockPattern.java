@@ -169,6 +169,11 @@ public class CombinedBlockPattern extends BlockPattern {
         return patterns.length == 0 ? new com.lowdragmc.lowdraglib.utils.BlockInfo[0][0][0] : patterns[0].getPreview(repetition);
     }
 
+    @Override
+    public long getPreviewCellCount(int[] repetitions) {
+        return patterns.length == 0 ? 0 : patterns[0].getPreviewCellCount(repetitions);
+    }
+
     /**
      * Checks candidate patterns and stores the matched pattern/index on success.
      *
