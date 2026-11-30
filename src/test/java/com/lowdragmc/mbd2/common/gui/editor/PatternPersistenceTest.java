@@ -2,6 +2,7 @@ package com.lowdragmc.mbd2.common.gui.editor;
 
 import com.lowdragmc.mbd2.XeiTestBootstrap;
 import com.lowdragmc.mbd2.utils.FileUtils;
+import com.lowdragmc.mbd2.common.gui.editor.multiblock.BlockPlaceholder;
 import com.mojang.datafixers.util.Either;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -62,7 +64,9 @@ class PatternPersistenceTest {
         second.putLong("long/~", 42L);
         second.putByteArray("bytes", new byte[]{1, 2});
         assertEquals(1, PatternFileStore.appendPattern(loaded, second, true, file));
+        var beforeWrite = loaded.copy();
         PatternFileStore.writeProjectFile(file, loaded);
+        assertEquals(beforeWrite, loaded, "writing must not mutate the caller's expanded project");
         assertTrue(PatternFileStore.projectManifestFile(file).isFile());
         assertEquals(loaded, PatternFileStore.readProjectFile(file));
     }
@@ -191,5 +195,35 @@ class PatternPersistenceTest {
         holder.putIntArray("predicates", new int[]{1});
         assertThrows(IllegalArgumentException.class,
                 () -> MultiblockMachineProject.deserializeBlockPlaceholders(placeholders, predicateResource));
+    }
+
+    @Test
+    void serializesRepeatedLargeGridWithoutChangingIndexedFormat(@TempDir Path directory) {
+        FMLPaths.loadAbsolutePaths(directory);
+        var predicateResource = new PredicateResource();
+        var shared = BlockPlaceholder.create(predicateResource, Either.left("shared"));
+        var grid = new BlockPlaceholder[64][64][16];
+        for (BlockPlaceholder[][] slice : grid) {
+            for (BlockPlaceholder[] row : slice) {
+                Arrays.fill(row, shared);
+            }
+        }
+        grid[0][0][0] = null;
+
+        var encoded = MultiblockMachineProject.serializeBlockPlaceholders(grid);
+        assertEquals(1, encoded.getList("holders", Tag.TAG_COMPOUND).size());
+        assertEquals(1, encoded.getList("predicates", Tag.TAG_COMPOUND).size());
+        var pattern = encoded.getList("pattern", Tag.TAG_LIST);
+        assertEquals(64, pattern.size());
+        var firstSlice = (ListTag) pattern.get(0);
+        var firstRow = ((IntArrayTag) firstSlice.get(0)).getAsIntArray();
+        assertEquals(-1, firstRow[0]);
+        assertEquals(0, firstRow[1]);
+
+        var decoded = MultiblockMachineProject.deserializeBlockPlaceholders(encoded, predicateResource);
+        assertEquals(Set.of(Either.left("any")), decoded[0][0][0].getPredicates());
+        assertEquals(Set.of(Either.left("shared")), decoded[1][1][1].getPredicates());
+        assertNotSame(decoded[1][1][1], decoded[2][2][2],
+                "deserialization must retain independent mutable cells for the editor");
     }
 }

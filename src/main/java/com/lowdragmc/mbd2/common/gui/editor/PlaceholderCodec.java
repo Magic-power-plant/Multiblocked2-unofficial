@@ -29,23 +29,30 @@ final class PlaceholderCodec {
     public static CompoundTag serializeBlockPlaceholders(BlockPlaceholder[][][] blockPlaceholders) {
         var placeholders = new ArrayList<BlockPlaceholder>();
         var placeHolderMap = new HashMap<BlockPlaceholder, Integer>();
-        var placeHolderIndex = new ArrayList<Integer>();
         var predicates = new ArrayList<Either<String, File>>();
         var predicateMap = new HashMap<Either<String, File>, Integer>();
+        var patternTag = new ListTag();
         for (BlockPlaceholder[][] blockPlaceholder : blockPlaceholders) {
+            var sliceTag = new ListTag();
             for (BlockPlaceholder[] value : blockPlaceholder) {
-                for (BlockPlaceholder holder : value) {
-                    if (holder != null) {
-                        if (!placeHolderMap.containsKey(holder)) {
-                            placeHolderMap.put(holder, placeholders.size());
-                            placeholders.add(holder);
-                        }
-                        placeHolderIndex.add(placeHolderMap.get(holder));
-                    } else {
-                        placeHolderIndex.add(-1);
+                var row = new int[value.length];
+                for (int z = 0; z < value.length; z++) {
+                    BlockPlaceholder holder = value[z];
+                    if (holder == null) {
+                        row[z] = -1;
+                        continue;
                     }
+                    Integer index = placeHolderMap.get(holder);
+                    if (index == null) {
+                        index = placeholders.size();
+                        placeHolderMap.put(holder, index);
+                        placeholders.add(holder);
+                    }
+                    row[z] = index;
                 }
+                sliceTag.add(new IntArrayTag(row));
             }
+            patternTag.add(sliceTag);
         }
         var placeHoldersTag = new CompoundTag();
         var placeHoldersListTag = new ListTag();
@@ -61,7 +68,7 @@ final class PlaceholderCodec {
         placeHoldersTag.putInt("x", blockPlaceholders.length);
         placeHoldersTag.putInt("y", blockPlaceholders[0].length);
         placeHoldersTag.putInt("z", blockPlaceholders[0][0].length);
-        placeHoldersTag.put("pattern", serializePlaceholderPattern(placeHolderIndex, blockPlaceholders.length, blockPlaceholders[0].length, blockPlaceholders[0][0].length));
+        placeHoldersTag.put("pattern", patternTag);
         return placeHoldersTag;
     }
 
@@ -92,23 +99,6 @@ final class PlaceholderCodec {
             tag.putString("type", "project");
             return tag;
         });
-    }
-
-    private static ListTag serializePlaceholderPattern(List<Integer> placeHolderIndex, int xSize, int ySize, int zSize) {
-        var patternTag = new ListTag();
-        var index = 0;
-        for (int x = 0; x < xSize; x++) {
-            var xTag = new ListTag();
-            for (int y = 0; y < ySize; y++) {
-                var row = new int[zSize];
-                for (int z = 0; z < zSize; z++) {
-                    row[z] = placeHolderIndex.get(index++);
-                }
-                xTag.add(new IntArrayTag(row));
-            }
-            patternTag.add(xTag);
-        }
-        return patternTag;
     }
 
     /**

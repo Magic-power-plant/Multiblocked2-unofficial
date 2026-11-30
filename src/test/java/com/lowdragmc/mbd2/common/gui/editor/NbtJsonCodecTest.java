@@ -6,6 +6,7 @@ import com.lowdragmc.mbd2.XeiTestBootstrap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.ShortTag;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +60,27 @@ class NbtJsonCodecTest {
         assertTrue(jsonRows(json).get(0).isJsonObject(),
                 "large placeholder indices can make RLE shorter even with two integers per cell");
         assertEquals(pattern, readPatternJson(json));
+    }
+
+    @Test
+    void removesLegacyNumericListMetadataThroughCompatibilityFallback() throws IOException {
+        var pattern = patternWithRows(new int[][]{{7, 7, 7, 7}});
+        var legacyRow = new ListTag();
+        for (int i = 0; i < 4; i++) {
+            legacyRow.add(ShortTag.valueOf((short) 7));
+        }
+        var slice = new ListTag();
+        slice.add(legacyRow);
+        var patternList = new ListTag();
+        patternList.add(slice);
+        pattern.getCompound("placeholders").put("pattern", patternList);
+
+        String json = writePatternJson(pattern);
+        assertEquals(7, jsonRows(json).get(0).getAsInt());
+        var types = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("__mbd2_nbt_types");
+        String rowPath = "/placeholders/pattern/0/0";
+        assertTrue(types.keySet().stream().noneMatch(key -> key.equals(rowPath) || key.startsWith(rowPath + "/")));
+        assertArrayEquals(new int[]{7, 7, 7, 7}, readRow(json));
     }
 
     @Test

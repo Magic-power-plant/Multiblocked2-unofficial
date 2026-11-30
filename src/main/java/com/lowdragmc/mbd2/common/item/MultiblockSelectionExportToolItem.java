@@ -472,11 +472,12 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
         List<StructureBlock> structure = new ArrayList<>();
         Map<ResourceLocation, Integer> inputCounts = new HashMap<>();
         int controllerCount = 0;
+        BlockPos.MutableBlockPos worldPos = new BlockPos.MutableBlockPos();
 
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
-                    BlockPos worldPos = new BlockPos(x, y, z);
+                    worldPos.set(x, y, z);
                     BlockState state = level.getBlockState(worldPos);
                     if (state.isAir()) {
                         continue;
@@ -560,8 +561,10 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        Files.writeString(target.file().toPath(), JSON.toJson(data.toJson()), StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+        try (var writer = Files.newBufferedWriter(target.file().toPath(), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            JSON.toJson(data.toJson(), writer);
+        }
     }
 
     /**
@@ -594,28 +597,28 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
         int sizeZ = maxZ - minZ + 1;
 
         BlockPlaceholder[][][] placeholders = new BlockPlaceholder[sizeX][sizeY][sizeZ];
+        ExportPredicateCache predicateCache = new ExportPredicateCache(predicateResource);
+        Map<String, BlockPlaceholder> placeholderCache = new HashMap<>();
+        BlockPos.MutableBlockPos worldPos = new BlockPos.MutableBlockPos();
         BlockPos controllerPos = null;
-        int createdPredicates = 0;
 
         for (int localX = 0; localX < sizeX; localX++) {
             for (int localY = 0; localY < sizeY; localY++) {
                 for (int localZ = 0; localZ < sizeZ; localZ++) {
-                    BlockPos pos = new BlockPos(minX + localX, minY + localY, minZ + localZ);
-                    BlockState state = level.getBlockState(pos);
+                    worldPos.set(minX + localX, minY + localY, minZ + localZ);
+                    BlockState state = level.getBlockState(worldPos);
                     Block block = state.getBlock();
 
                     if (block == Blocks.STRUCTURE_BLOCK) {
                         if (controllerPos != null) {
                             return PatternBuildResult.failure(Component.translatable("item.mbd2.mbd_selection_export_tool.export.failure.multiple_controllers"));
                         }
-                        controllerPos = pos.immutable();
+                        controllerPos = worldPos.immutable();
                         placeholders[localX][localY][localZ] = BlockPlaceholder.controller(predicateResource).setFacing(facing);
-                    } else if (block == Blocks.BARRIER) {
-                        placeholders[localX][localY][localZ] = BlockPlaceholder.create(predicateResource, Either.left("any"));
                     } else {
-                        PredicateKey predicateKey = findOrCreatePredicate(predicateResource, state);
-                        createdPredicates += predicateKey.created() ? 1 : 0;
-                        placeholders[localX][localY][localZ] = BlockPlaceholder.create(predicateResource, Either.left(predicateKey.key()));
+                        PredicateKey predicateKey = block == Blocks.BARRIER ? PredicateKey.ANY : predicateCache.findOrCreate(state);
+                        placeholders[localX][localY][localZ] = placeholderCache.computeIfAbsent(predicateKey.key(),
+                                key -> BlockPlaceholder.create(predicateResource, Either.left(key)));
                     }
                 }
             }
@@ -635,46 +638,71 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
         }
         patternTag.putIntArray("aisle_repetitions", Arrays.stream(repetitions).flatMapToInt(Arrays::stream).toArray());
         patternTag.put("shape_infos", new ListTag());
-        return PatternBuildResult.success(patternTag, createdPredicates);
+        return PatternBuildResult.success(patternTag, predicateCache.createdPredicates());
     }
 
     /**
-     * Finds an equivalent predicate resource for a block state or creates a new one.
+     * Export-local predicate index that avoids repeatedly serializing and scanning resources for every selected block.
      *
-     * @param predicateResource mutable predicate resource collection
-     * @param state             block state sampled from the selected volume
-     * @return resource key and whether it was newly added
+     * Existing resources are serialized once; each distinct state is then resolved with constant-time cache lookups.
+     * Newly created predicates are added to the same index immediately so equivalent states also reuse them.
+     * The cache is intentionally scoped to one export because the mutable resource table may change between exports.
      */
-    private static PredicateKey findOrCreatePredicate(PredicateResource predicateResource, BlockState state) {
-        if (state.isAir()) {
-            return new PredicateKey("any", false);
-        }
+    static final class ExportPredicateCache {
+        private final PredicateResource predicateResource;
+        private final Map<CompoundTag, String> resourceKeys = new HashMap<>();
+        private final Map<BlockState, PredicateKey> stateKeys = new HashMap<>();
+        private int createdPredicates;
 
-        SimplePredicate predicate;
-        String preferredKey;
-        Block block = state.getBlock();
-        if (block instanceof LiquidBlock liquidBlock) {
-            Fluid fluid = liquidBlock.getFluid().getSource();
-            predicate = new PredicateFluids(fluid);
-            preferredKey = Optional.ofNullable(ForgeRegistries.FLUIDS.getKey(fluid)).map(ResourceLocation::toString).orElse("fluid");
-        } else if (state.equals(block.defaultBlockState())) {
-            predicate = new PredicateBlocks(block);
-            preferredKey = Optional.ofNullable(ForgeRegistries.BLOCKS.getKey(block)).map(ResourceLocation::toString).orElse("block");
-        } else {
-            predicate = new PredicateStates(state);
-            preferredKey = toStateKey(state);
-        }
-
-        CompoundTag targetTag = SimplePredicate.serializeWrapper(predicate);
-        for (Map.Entry<String, SimplePredicate> entry : predicateResource.getBuiltinResources().entrySet()) {
-            if (entry.getValue() != null && targetTag.equals(SimplePredicate.serializeWrapper(entry.getValue()))) {
-                return new PredicateKey(entry.getKey(), false);
+        ExportPredicateCache(PredicateResource predicateResource) {
+            this.predicateResource = predicateResource;
+            for (Map.Entry<String, SimplePredicate> entry : predicateResource.getBuiltinResources().entrySet()) {
+                if (entry.getValue() != null) {
+                    // Preserve the old first-match behavior when duplicate resources exist.
+                    resourceKeys.putIfAbsent(SimplePredicate.serializeWrapper(entry.getValue()), entry.getKey());
+                }
             }
         }
 
-        String key = uniquePredicateKey(predicateResource, preferredKey);
-        predicateResource.addBuiltinResource(key, predicate);
-        return new PredicateKey(key, true);
+        PredicateKey findOrCreate(BlockState state) {
+            if (state.isAir()) {
+                return PredicateKey.ANY;
+            }
+            return stateKeys.computeIfAbsent(state, this::createOrReuse);
+        }
+
+        int createdPredicates() {
+            return createdPredicates;
+        }
+
+        private PredicateKey createOrReuse(BlockState state) {
+            SimplePredicate predicate;
+            String preferredKey;
+            Block block = state.getBlock();
+            if (block instanceof LiquidBlock liquidBlock) {
+                Fluid fluid = liquidBlock.getFluid().getSource();
+                predicate = new PredicateFluids(fluid);
+                preferredKey = Optional.ofNullable(ForgeRegistries.FLUIDS.getKey(fluid)).map(ResourceLocation::toString).orElse("fluid");
+            } else if (state.equals(block.defaultBlockState())) {
+                predicate = new PredicateBlocks(block);
+                preferredKey = Optional.ofNullable(ForgeRegistries.BLOCKS.getKey(block)).map(ResourceLocation::toString).orElse("block");
+            } else {
+                predicate = new PredicateStates(state);
+                preferredKey = toStateKey(state);
+            }
+
+            CompoundTag targetTag = SimplePredicate.serializeWrapper(predicate);
+            String existingKey = resourceKeys.get(targetTag);
+            if (existingKey != null) {
+                return new PredicateKey(existingKey, false);
+            }
+
+            String key = uniquePredicateKey(predicateResource, preferredKey);
+            predicateResource.addBuiltinResource(key, predicate);
+            resourceKeys.put(targetTag, key);
+            createdPredicates++;
+            return new PredicateKey(key, true);
+        }
     }
 
     /**
@@ -1165,7 +1193,8 @@ public class MultiblockSelectionExportToolItem extends Item implements HeldItemU
         }
     }
 
-    private record PredicateKey(String key, boolean created) {
+    record PredicateKey(String key, boolean created) {
+        private static final PredicateKey ANY = new PredicateKey("any", false);
     }
 
     private record PatternBuildResult(boolean success, @Nullable CompoundTag patternTag, int createdPredicates,

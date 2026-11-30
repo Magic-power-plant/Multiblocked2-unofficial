@@ -118,6 +118,7 @@ final class NbtJsonCodec {
                         runLength = 1;
                     }
                 }
+                // Drop metadata made obsolete by scalar/RLE compression.
                 String rowPath = childPath(childPath(childPath(childPath("", "placeholders"), "pattern"), x), y);
                 if (runs == null) {
                     removeTypeEntries(typeTable, rowPath);
@@ -426,9 +427,16 @@ final class NbtJsonCodec {
     }
 
     private static void removeTypeEntries(JsonObject typeTable, String path) {
+        if ("int_array".equals(getDeclaredType(typeTable, path))) {
+            // Exporter rows are IntArrayTags, which cannot have typed descendants. This is the hot O(1) path.
+            typeTable.remove(path);
+            return;
+        }
+        // Legacy numeric lists may declare types for their children, so retain the original subtree cleanup for them.
         var keys = new ArrayList<String>();
+        String childPrefix = path + "/";
         for (var key : typeTable.keySet()) {
-            if (key.equals(path) || key.startsWith(path + "/")) {
+            if (key.equals(path) || key.startsWith(childPrefix)) {
                 keys.add(key);
             }
         }

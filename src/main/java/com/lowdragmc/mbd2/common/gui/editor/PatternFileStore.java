@@ -266,7 +266,8 @@ final class PatternFileStore {
     }
 
     private static SplitProject splitPatterns(File projectFile, CompoundTag projectTag) throws IOException {
-        var tag = projectTag.copy();
+        // The caller already supplied a private working copy; do not deep-copy a million-cell pattern a second time.
+        var tag = projectTag;
         ListTag patternRefs = new ListTag();
         var patternFiles = new LinkedHashMap<String, CompoundTag>();
         if (tag.contains("patterns")) {
