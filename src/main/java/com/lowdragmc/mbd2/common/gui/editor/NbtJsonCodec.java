@@ -36,6 +36,8 @@ final class NbtJsonCodec {
 
     private static final Gson PATTERN_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String JSON_TYPE_TABLE_KEY = "__mbd2_nbt_types";
+    /** Version 1 row encoding: {@code {"rle":[value,count,...]}}. */
+    private static final String JSON_PATTERN_RLE_KEY = "rle";
 
     static void writePatternJson(Writer writer, CompoundTag patternTag) throws IOException {
         var typeTable = new JsonObject();
@@ -100,16 +102,39 @@ final class NbtJsonCodec {
                     continue;
                 }
                 int value = row.get(0).getAsInt();
-                boolean same = true;
+                int runLength = 1;
+                JsonArray runs = null;
                 for (int z = 1; z < row.size(); z++) {
-                    if (row.get(z).getAsInt() != value) {
-                        same = false;
-                        break;
+                    int nextValue = row.get(z).getAsInt();
+                    if (nextValue == value) {
+                        runLength++;
+                    } else {
+                        if (runs == null) {
+                            runs = new JsonArray();
+                        }
+                        runs.add(value);
+                        runs.add(runLength);
+                        value = nextValue;
+                        runLength = 1;
                     }
                 }
-                if (same) {
-                    removeTypeEntries(typeTable, childPath(childPath(childPath("", "placeholders"), "pattern"), x) + "/" + y);
+                String rowPath = childPath(childPath(childPath(childPath("", "placeholders"), "pattern"), x), y);
+                if (runs == null) {
+                    removeTypeEntries(typeTable, rowPath);
                     xTag.set(y, new JsonPrimitive(value));
+                    continue;
+                }
+                runs.add(value);
+                runs.add(runLength);
+                // A row with no equal adjacent values cannot benefit from run-length encoding.
+                if (runs.size() != row.size() * 2) {
+                    var rleRow = new JsonObject();
+                    rleRow.add(JSON_PATTERN_RLE_KEY, runs);
+                    // Numbers and the marker are ASCII, so compact character counts are also UTF-8 byte counts.
+                    if (rleRow.toString().length() < row.toString().length()) {
+                        removeTypeEntries(typeTable, rowPath);
+                        xTag.set(y, rleRow);
+                    }
                 }
             }
         }
@@ -139,7 +164,8 @@ final class NbtJsonCodec {
             throw new IllegalArgumentException("Compressed pattern contains too many x-slices");
         }
         long cells = 0;
-        for (JsonElement xElement : pattern) {
+        for (int x = 0; x < pattern.size(); x++) {
+            JsonElement xElement = pattern.get(x);
             if (!xElement.isJsonArray()) {
                 continue;
             }
@@ -153,17 +179,51 @@ final class NbtJsonCodec {
             }
             for (int y = 0; y < xTag.size(); y++) {
                 JsonElement rowElement = xTag.get(y);
-                if (!isJsonInteger(rowElement)) {
-                    continue;
+                if (isJsonInteger(rowElement)) {
+                    JsonArray row = new JsonArray();
+                    int value = rowElement.getAsInt();
+                    for (int z = 0; z < zSize; z++) {
+                        row.add(value);
+                    }
+                    xTag.set(y, row);
+                } else if (rowElement != null && rowElement.isJsonObject()) {
+                    xTag.set(y, expandRleRow(rowElement.getAsJsonObject(), zSize, x, y));
                 }
-                JsonArray row = new JsonArray();
-                int value = rowElement.getAsInt();
-                for (int z = 0; z < zSize; z++) {
-                    row.add(value);
-                }
-                xTag.set(y, row);
             }
         }
+    }
+
+    private static JsonArray expandRleRow(JsonObject rleRow, int zSize, int x, int y) {
+        String location = " at " + x + "," + y;
+        if (rleRow.size() != 1 || !rleRow.has(JSON_PATTERN_RLE_KEY)) {
+            throw new IllegalArgumentException("Compressed pattern row must contain only an rle array" + location);
+        }
+        JsonArray runs = requireJsonArray(rleRow.get(JSON_PATTERN_RLE_KEY), "placeholder pattern rle row" + location);
+        if (runs.isEmpty() || runs.size() % 2 != 0 || runs.size() / 2 > zSize) {
+            throw new IllegalArgumentException("Compressed pattern rle run count is invalid" + location);
+        }
+        var row = new JsonArray();
+        int expandedSize = 0;
+        for (int i = 0; i < runs.size(); i += 2) {
+            JsonElement valueElement = runs.get(i);
+            JsonElement countElement = runs.get(i + 1);
+            if (!isJsonInteger(valueElement) || !isJsonInteger(countElement)) {
+                throw new IllegalArgumentException("Compressed pattern rle values and counts must be integers" + location);
+            }
+            int value = valueElement.getAsInt();
+            int count = countElement.getAsInt();
+            if (count <= 0 || count > zSize - expandedSize) {
+                throw new IllegalArgumentException("Compressed pattern rle row width is invalid" + location);
+            }
+            for (int z = 0; z < count; z++) {
+                row.add(value);
+            }
+            expandedSize += count;
+        }
+        if (expandedSize != zSize) {
+            throw new IllegalArgumentException("Compressed pattern rle row does not match its z dimension" + location);
+        }
+        return row;
     }
 
     private static Tag jsonToTag(JsonElement json) {
