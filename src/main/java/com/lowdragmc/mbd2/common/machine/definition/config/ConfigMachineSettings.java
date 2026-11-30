@@ -13,6 +13,8 @@ import net.minecraft.nbt.ListTag;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * Persisted general settings for a block-backed machine definition.
@@ -102,6 +104,9 @@ public class ConfigMachineSettings implements IPersistedSerializable, IConfigura
     @Getter
     private List<TraitDefinition> traitDefinitions;
 
+    // Missing optional integrations remain in the project at their original positions, outside the runtime trait list.
+    private final Map<Integer, CompoundTag> unavailableTraits = new LinkedHashMap<>();
+
     @Override
     public CompoundTag serializeNBT() {
         var tag = IPersistedSerializable.super.serializeNBT();
@@ -109,6 +114,7 @@ public class ConfigMachineSettings implements IPersistedSerializable, IConfigura
         for (var definition : traitDefinitions) {
             traits.add(TraitDefinition.serializeDefinition(definition));
         }
+        unavailableTraits.forEach((index, raw) -> traits.add(Math.min(index, traits.size()), raw.copy()));
         tag.put("traitDefinitions", traits);
         return tag;
     }
@@ -117,12 +123,15 @@ public class ConfigMachineSettings implements IPersistedSerializable, IConfigura
     public void deserializeNBT(CompoundTag tag) {
         IPersistedSerializable.super.deserializeNBT(tag);
         var traits = tag.getList("traitDefinitions", 10);
+        unavailableTraits.clear();
         traitDefinitions = new ArrayList<>();
         for (var i = 0; i < traits.size(); i++) {
             var trait = traits.getCompound(i);
             var definition = TraitDefinition.deserializeDefinition(trait);
             if (definition != null) {
                 traitDefinitions.add(definition);
+            } else {
+                unavailableTraits.put(i, trait.copy());
             }
         }
     }

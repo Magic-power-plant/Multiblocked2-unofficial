@@ -1,4 +1,5 @@
 {
+  "mbd2.gui.editor.validation": "项目校验",
   "item.mbd2.mbd_gadgets": "MBD 工具",
   "item.mbd2.mbd_gadgets.tooltip": "§2Shift + 右键切换工具模式。§r",
   "item.mbd2.mbd_gadgets.multiblock_builder": "MBD 工具 - §c多方块建造器§r",

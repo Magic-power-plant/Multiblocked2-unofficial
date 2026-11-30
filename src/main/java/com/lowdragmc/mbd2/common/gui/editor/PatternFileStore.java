@@ -309,32 +309,7 @@ final class PatternFileStore {
      * @throws IOException when a referenced pattern file cannot be read
      */
     public static void expandPatternReferences(File projectFile, CompoundTag projectTag) throws IOException {
-        String key = getPatternReferenceKey(projectTag);
-        if (key == null) {
-            return;
-        }
-        if (!projectTag.contains(key, Tag.TAG_LIST) || !(projectTag.get(key) instanceof ListTag patterns) || !PlaceholderCodec.allCompounds(patterns)) {
-            throw new IOException("Multiblock pattern references must be a compound list");
-        }
-        var expandedPatterns = new ListTag();
-        boolean expanded = false;
-        for (int i = 0; i < patterns.size(); i++) {
-            var pattern = patterns.getCompound(i);
-            if (isPatternReference(pattern)) {
-                expandedPatterns.add(readPatternFile(patternFile(projectFile, pattern.getString(PATTERN_FILE_KEY))));
-                expanded = true;
-            } else {
-                expandedPatterns.add(pattern.copy());
-            }
-        }
-        if (expanded) {
-            projectTag.put("patterns", expandedPatterns);
-            projectTag.remove(PATTERN_FILES_KEY);
-            if (!expandedPatterns.isEmpty()) {
-                var selected = Math.max(0, Math.min(projectTag.getInt("selected_pattern"), expandedPatterns.size() - 1));
-                mirrorPatternToTopLevel(projectTag, expandedPatterns.getCompound(selected));
-            }
-        }
+        expandPatternReferences(projectTag, name -> readPatternFile(patternFile(projectFile, name)));
     }
 
     /**
@@ -346,6 +321,14 @@ final class PatternFileStore {
      * @throws IOException when a referenced pattern resource cannot be read
      */
     public static void expandPatternReferences(Class<?> source, String projectFile, CompoundTag projectTag) throws IOException {
+        expandPatternReferences(projectTag, name -> readPatternResource(source, projectFile, name));
+    }
+
+    private interface PatternReader {
+        CompoundTag read(String name) throws IOException;
+    }
+
+    private static void expandPatternReferences(CompoundTag projectTag, PatternReader reader) throws IOException {
         String key = getPatternReferenceKey(projectTag);
         if (key == null) {
             return;
@@ -358,7 +341,12 @@ final class PatternFileStore {
         for (int i = 0; i < patterns.size(); i++) {
             var pattern = patterns.getCompound(i);
             if (isPatternReference(pattern)) {
-                expandedPatterns.add(readPatternResource(source, projectFile, pattern.getString(PATTERN_FILE_KEY)));
+                String fileName = pattern.getString(PATTERN_FILE_KEY);
+                try {
+                    expandedPatterns.add(reader.read(fileName));
+                } catch (IOException | RuntimeException e) {
+                    throw new IOException(key + "[" + i + "].file (" + fileName + "): " + e.getMessage(), e);
+                }
                 expanded = true;
             } else {
                 expandedPatterns.add(pattern.copy());
@@ -376,7 +364,7 @@ final class PatternFileStore {
 
     @Nullable
     private static String getPatternReferenceKey(CompoundTag projectTag) {
-        if (projectTag.contains(PATTERN_FILES_KEY, Tag.TAG_LIST)) {
+        if (projectTag.contains(PATTERN_FILES_KEY)) {
             return PATTERN_FILES_KEY;
         }
         if (projectTag.contains("patterns", Tag.TAG_LIST)) {

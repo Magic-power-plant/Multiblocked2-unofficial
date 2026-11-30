@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 
 /**
@@ -167,10 +168,7 @@ public class ConfigRecipeLogicSettings implements IToggleConfigurable, IPersiste
         recipeTypes = new ResourceLocation[]{recipeType};
     }
 
-    @Override
-    public void buildConfigurator(ConfiguratorGroup father) {
-        IToggleConfigurable.super.buildConfigurator(father);
-        // add recipe type configurator
+    public static Set<ResourceLocation> editorRecipeTypes() {
         var candidates = new HashSet<ResourceLocation>();
         candidates.add(MBDRecipeType.DUMMY.getRegistryName());
         // add all loaded recipe types
@@ -184,6 +182,14 @@ public class ConfigRecipeLogicSettings implements IToggleConfigurable, IPersiste
             }
         });
 
+        return candidates;
+    }
+
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        IToggleConfigurable.super.buildConfigurator(father);
+        // add recipe type configurator
+        var candidates = editorRecipeTypes();
         syncRecipeTypes();
         var recipeTypeGroup = new ArrayConfiguratorGroup<>("editor.machine.recipe_type", false,
                 () -> Arrays.stream(recipeTypes).filter(Objects::nonNull).toList(),

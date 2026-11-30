@@ -14,6 +14,7 @@ import com.lowdragmc.mbd2.api.recipe.RecipeCondition;
 import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
 import com.lowdragmc.mbd2.api.recipe.content.ContentModifier;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
+import com.lowdragmc.mbd2.common.data.OptionalRecipeReferences;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -23,6 +24,8 @@ import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * To modify the controller recipe on the fly. You can use it to make a upgrade/plugin part.
@@ -124,6 +127,7 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
 
     public static class RecipeModifiers implements ITagSerializable<ListTag>, IConfigurable {
         public final List<RecipeModifier> recipeModifiers = new ArrayList<>();
+        private final Map<Integer, CompoundTag> unavailable = new LinkedHashMap<>();
 
         @Override
         public ListTag serializeNBT() {
@@ -131,15 +135,22 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
             for (RecipeModifier modifier : recipeModifiers) {
                 modifiers.add(modifier.serializeNBT());
             }
+            unavailable.forEach((index, raw) -> modifiers.add(Math.min(index, modifiers.size()), raw.copy()));
             return modifiers;
         }
 
         @Override
         public void deserializeNBT(ListTag modifiers) {
             recipeModifiers.clear();
+            unavailable.clear();
             for (int i = 0; i < modifiers.size(); i++) {
+                var raw = modifiers.getCompound(i);
+                if (OptionalRecipeReferences.requiresMissingCondition(raw)) {
+                    unavailable.put(i, raw.copy());
+                    continue;
+                }
                 var modifier = new RecipeModifier();
-                modifier.deserializeNBT(modifiers.getCompound(i));
+                modifier.deserializeNBT(raw);
                 recipeModifiers.add(modifier);
             }
         }

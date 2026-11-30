@@ -15,6 +15,8 @@ import com.lowdragmc.lowdraglib.syncdata.ITagSerializable;
 import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib.utils.Size;
 import com.lowdragmc.mbd2.MBD2;
+import com.lowdragmc.mbd2.common.data.OptionalRecipeReferences;
+import com.lowdragmc.mbd2.common.machine.definition.DefinitionValidator;
 import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import com.lowdragmc.mbd2.api.capability.recipe.IRecipeCapabilityHolder;
 import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
@@ -150,6 +152,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
     private final List<RecipeType<?>> proxyRecipeTypes = new ArrayList<>();
     @Getter
     protected final Map<ResourceLocation, MBDRecipe> builtinRecipes = new LinkedHashMap<>();
+    private CompoundTag unavailableBuiltinRecipes = new CompoundTag();
     @Setter
     @Getter
     protected UICreator uiCreator = UICreator.DEFAULT;
@@ -491,6 +494,9 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
             try {
                 var tag = NbtIo.read(projectFile);
                 if (tag != null) {
+                    var report = DefinitionValidator.recipeType(tag, projectFile);
+                    report.log();
+                    if (report.hasErrors()) return;
                     Deque<Runnable> postTask = Queues.newArrayDeque();
                     loadProductiveTag(projectFile, tag, postTask);
                     postTask.forEach(Runnable::run);
@@ -1146,7 +1152,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         }
         tag.put("proxyRecipeTypes", proxyTag);
         // builtin recipes
-        var recipesTag = new CompoundTag();
+        var recipesTag = unavailableBuiltinRecipes.copy();
         for (var entry : builtinRecipes.entrySet()) {
             recipesTag.put(entry.getKey().toString(), MBDRecipeSerializer.SERIALIZER.toNBT(entry.getValue()));
         }
@@ -1178,9 +1184,15 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         }
         // builtin recipes
         builtinRecipes.clear();
+        unavailableBuiltinRecipes = new CompoundTag();
         var recipesTag = tag.getCompound("builtinRecipes");
         for (var key : recipesTag.getAllKeys()) {
-            var recipe = MBDRecipeSerializer.SERIALIZER.fromNBT(new ResourceLocation(key), recipesTag.getCompound(key));
+            var raw = recipesTag.getCompound(key);
+            if (OptionalRecipeReferences.requiresMissingIntegration(raw)) {
+                unavailableBuiltinRecipes.put(key, raw.copy());
+                continue;
+            }
+            var recipe = MBDRecipeSerializer.SERIALIZER.fromNBT(new ResourceLocation(key), raw);
             recipe.recipeType = this;
             builtinRecipes.put(new ResourceLocation(key), recipe);
         }

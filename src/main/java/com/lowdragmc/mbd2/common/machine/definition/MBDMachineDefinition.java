@@ -1,6 +1,7 @@
 package com.lowdragmc.mbd2.common.machine.definition;
 
 import com.google.common.collect.Queues;
+import com.lowdragmc.mbd2.api.validation.ValidatableDefinition;
 import com.lowdragmc.lowdraglib.LDLib;
 import com.lowdragmc.lowdraglib.client.renderer.IRenderer;
 import com.lowdragmc.lowdraglib.gui.editor.annotation.Configurable;
@@ -18,6 +19,7 @@ import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.pattern.preview.ComponentSnapshots;
 import com.lowdragmc.mbd2.api.blockentity.IMachineBlockEntity;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
+import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.client.renderer.MBDBESRenderer;
 import com.lowdragmc.mbd2.client.renderer.MBDBlockRenderer;
 import com.lowdragmc.mbd2.client.renderer.MBDItemRenderer;
@@ -78,7 +80,7 @@ import java.util.function.Supplier;
 @Getter
 @Accessors(fluent = true)
 @LDLRegister(name = "single_machine", group = "machine_definition")
-public class MBDMachineDefinition implements IConfigurable, IPersistedSerializable {
+public class MBDMachineDefinition implements ValidatableDefinition, IConfigurable, IPersistedSerializable {
     /**
      * Factory for per-definition machine settings.
      *
@@ -402,6 +404,9 @@ public class MBDMachineDefinition implements IConfigurable, IPersistedSerializab
             try {
                 var tag = NbtIo.read(projectFile);
                 if (tag != null) {
+                    var report = DefinitionValidator.machine(this, tag, projectFile, MBDRegistries.RECIPE_TYPES.keys(), null);
+                    report.log();
+                    if (report.hasErrors()) return;
                     Deque<Runnable> postTask = Queues.newArrayDeque();
                     loadProductiveTag(projectFile, tag, postTask);
                     postTask.forEach(Runnable::run);

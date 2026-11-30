@@ -1,5 +1,6 @@
 package com.lowdragmc.mbd2.common.trait;
 
+import com.lowdragmc.mbd2.api.validation.ValidatableDefinition;
 import com.lowdragmc.lowdraglib.client.renderer.IRenderer;
 import com.lowdragmc.lowdraglib.gui.editor.annotation.Configurable;
 import com.lowdragmc.lowdraglib.gui.editor.annotation.NumberRange;
@@ -29,7 +30,7 @@ import javax.annotation.Nullable;
  */
 @Getter
 @Setter
-public abstract class TraitDefinition implements IConfigurable, IAutoPersistedSerializable {
+public abstract class TraitDefinition implements ValidatableDefinition, IConfigurable, IAutoPersistedSerializable {
     /**
      * Serializes a trait definition for project files or synced editor data.
      *
@@ -41,7 +42,10 @@ public abstract class TraitDefinition implements IConfigurable, IAutoPersistedSe
      * @return compound containing all persisted definition fields
      */
     public static CompoundTag serializeDefinition(TraitDefinition definition) {
-        return definition.serializeNBT();
+        var tag = definition.serializeNBT();
+        var registration = definition.getRegisterUI();
+        if (registration != null && !registration.modID().isEmpty()) tag.putString("_requiredMod", registration.modID());
+        return tag;
     }
 
     /**

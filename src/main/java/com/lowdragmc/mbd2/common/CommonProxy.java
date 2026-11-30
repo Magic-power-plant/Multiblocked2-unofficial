@@ -123,7 +123,7 @@ public class CommonProxy {
         MBD2.LOGGER.info("Loading recipe types");
         var path = new File(MBD2.getLocation(), "recipe_type");
         //load recipe type
-        FileUtils.loadNBTFiles(path, ".rt", (file, tag) -> event.register(MBDRecipeType.createDefault().loadProductiveTag(file, tag, postTask)));
+        FileUtils.loadNBTFiles(path, ".rt", (file, tag) -> event.registerProject(file, tag, false));
         ModLoader.get().postEvent(event);
         if (MBD2.isKubeJSLoaded()) {
             KubeJSWrapper.postRecipeTypeEvent();
@@ -148,17 +148,17 @@ public class CommonProxy {
         MBD2.LOGGER.info("Loading machines");
         var path = new File(MBD2.getLocation(), "machine");
         // load single machine
-        FileUtils.loadNBTFiles(path, ".sm", (file, tag) -> event.register(MBDMachineDefinition.createDefault().loadProductiveTag(file, tag, postTask)));
+        FileUtils.loadNBTFiles(path, ".sm", (file, tag) -> event.registerProject(MBDMachineDefinition.createDefault(), file, tag, null));
         // load multiblock machine
         path = new File(MBD2.getLocation(), "multiblock");
-        FileUtils.loadNBTFiles(path, ".mb", (file, tag) -> event.register(MultiblockMachineDefinition.createDefault().loadProductiveTag(file, tag, postTask)));
+        FileUtils.loadNBTFiles(path, ".mb", (file, tag) -> event.registerProject(MultiblockMachineDefinition.createDefault(), file, tag, null));
         // load entity machine definitions.
         path = new File(MBD2.getLocation(), "entity_machine");
-        FileUtils.loadNBTFiles(path, ".em", (file, tag) -> event.register(EntityMachineDefinition.createDefault().loadProductiveTag(file, tag, postTask)));
+        FileUtils.loadNBTFiles(path, ".em", (file, tag) -> event.registerProject(EntityMachineDefinition.createDefault(), file, tag, null));
         if (MBD2.isCreateLoaded()) {
             // load kinetic machine
             path = new File(MBD2.getLocation(), "kinetic_machine");
-            FileUtils.loadNBTFiles(path, ".km", (file, tag) -> event.register(CreateKineticMachineDefinition.createDefault().loadProductiveTag(file, tag, postTask)));
+            FileUtils.loadNBTFiles(path, ".km", (file, tag) -> event.registerProject(CreateKineticMachineDefinition.createDefault(), file, tag, null));
         }
         ModLoader.get().postEvent(event);
         if (MBD2.isKubeJSLoaded()) {

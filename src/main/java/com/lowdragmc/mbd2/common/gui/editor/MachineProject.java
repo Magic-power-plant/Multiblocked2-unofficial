@@ -4,7 +4,8 @@ import com.lowdragmc.lowdraglib.client.renderer.IRenderer;
 import com.lowdragmc.lowdraglib.client.renderer.impl.IModelRenderer;
 import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegister;
 import com.lowdragmc.lowdraglib.gui.editor.configurator.IConfigurableWidget;
-import com.lowdragmc.lowdraglib.gui.editor.data.IProject;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationReport;
+import com.lowdragmc.mbd2.common.machine.definition.DefinitionValidator;
 import com.lowdragmc.lowdraglib.gui.editor.data.Resources;
 import com.lowdragmc.lowdraglib.gui.editor.data.resource.*;
 import com.lowdragmc.lowdraglib.gui.editor.ui.Editor;
@@ -46,7 +47,7 @@ import java.nio.file.Path;
 @Getter
 @LDLRegister(name = "sm", group = "editor.machine")
 @NoArgsConstructor
-public class MachineProject implements IProject {
+public class MachineProject extends ValidatedProject {
     /**
      * Default renderer used for new block-machine projects.
      */
@@ -217,56 +218,10 @@ public class MachineProject implements IProject {
         return (Resource<IRenderer>) resources.resources.get(IRendererResource.RESOURCE_NAME);
     }
 
-    /**
-     * Writes the project NBT to disk.
-     *
-     * @param file target project file
-     */
     @Override
-    public void saveProject(File file) {
-        saveProjectChecked(file);
-    }
-
-    /**
-     * Writes the project NBT to disk and reports whether the complete write succeeded.
-     *
-     * <p>The editor framework's {@code IProject.saveProject} method has a void return type and suppresses I/O
-     * failures. Editor callers use this method so a failed save cannot be reported as successful.</p>
-     *
-     * @param file target project file
-     * @return {@code true} when the target was atomically replaced and verified
-     */
-    public boolean saveProjectChecked(File file) {
-        try {
-            writeCompoundTagAtomically(file, serializeNBT());
-            return true;
-        } catch (IOException | RuntimeException e) {
-            MBD2.LOGGER.error("Failed to save machine project {}", file, e);
-            return false;
-        }
-    }
-
-    /**
-     * Loads a machine project into a fresh instance of the registered project type.
-     *
-     * @param file source project file
-     * @return loaded project, or {@code null} when the file is missing, malformed, or cannot be read
-     */
-    @Nullable
-    @Override
-    public IProject loadProject(File file) {
-        try {
-            var tag = NbtIo.read(file);
-            if (tag == null) {
-                return null;
-            }
-            var project = newEmptyProject();
-            project.deserializeNBT(tag);
-            return project;
-        } catch (IOException | RuntimeException e) {
-            MBD2.LOGGER.error("Failed to load machine project {}", file, e);
-            return null;
-        }
+    protected DefinitionValidationReport validateProject(File file, CompoundTag tag) {
+        return DefinitionValidator.machine(definition == null ? createDefinition() : definition, tag, file,
+                ConfigRecipeLogicSettings.editorRecipeTypes(), null);
     }
 
     /**
@@ -323,7 +278,7 @@ public class MachineProject implements IProject {
     @Override
     public void onLoad(Editor editor) {
         if (editor instanceof MachineEditor machineEditor) {
-            IProject.super.onLoad(editor);
+            super.onLoad(editor);
             var tabContainer = machineEditor.getTabPages();
             var machineConfigPanel = createMachineConfigPanel(machineEditor);
             var machineTraitPanel = createMachineTraitPanel(machineEditor);

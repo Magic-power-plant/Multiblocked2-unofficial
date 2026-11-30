@@ -2,6 +2,7 @@ package com.lowdragmc.mbd2.utils;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
+import com.lowdragmc.mbd2.MBD2;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,18 +25,20 @@ public class FileUtils {
                     @Override
                     public FileVisitResult visitFile(Path path, BasicFileAttributes attrs) {
                         if (path.getFileName().toString().endsWith(extension)) {
+                            CompoundTag tag;
                             try {
-                                var tag = NbtIo.read(path.toFile());
-                                if (tag != null) {
-                                    consumer.accept(path.toFile(), tag);
-                                }
-                            } catch (IOException ignored) {
+                                tag = NbtIo.read(path.toFile());
+                            } catch (IOException | RuntimeException e) {
+                                MBD2.LOGGER.error("Could not read project {}", path, e);
+                                return FileVisitResult.CONTINUE;
                             }
+                            if (tag != null) consumer.accept(path.toFile(), tag);
                         }
                         return FileVisitResult.CONTINUE;
                     }
                 });
-            } catch (IOException ignored) {
+            } catch (IOException e) {
+                MBD2.LOGGER.error("Could not scan project directory {}", path, e);
             }
         }
     }

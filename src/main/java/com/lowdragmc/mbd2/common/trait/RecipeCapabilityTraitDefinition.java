@@ -6,6 +6,10 @@ import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import com.lowdragmc.mbd2.api.recipe.RecipeGroup;
 import lombok.Getter;
 import lombok.Setter;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationContext;
+import net.minecraft.nbt.Tag;
+
+import java.util.HashSet;
 
 /**
  * Editable definition for a trait that exposes recipe handlers.
@@ -32,6 +36,18 @@ public abstract class RecipeCapabilityTraitDefinition extends TraitDefinition {
 
     @Configurable(name = "config.definition.trait.slot_names", tips = "config.definition.trait.slot_names.tooltip")
     private String[] slotNames = new String[0];
+
+    @Override
+    public void validate(DefinitionValidationContext context) {
+        var slots = context.list("slotNames", Tag.TAG_COMPOUND);
+        var names = new HashSet<String>();
+        for (int i = 0; i < slots.size(); i++) {
+            var name = slots.getCompound(i).getString("p");
+            var path = "slotNames[" + i + "]";
+            if (name.isBlank()) context.error(path, "empty_slot_binding", "Expected a named slot");
+            else if (!names.add(name)) context.warning(path, "duplicate_slot_binding", name);
+        }
+    }
 
     /**
      * Default recipe group copied into newly created runtime trait instances.

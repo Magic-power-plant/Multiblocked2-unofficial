@@ -143,8 +143,8 @@ public class BlockPattern {
 
         validatePredicateGrid(predicatesIn, thumbLength, palmLength);
         this.blockMatches = copyPredicateGrid(predicatesIn);
-        this.aisleRepetitionRanges = validateAndCopyRepetitions(
-                aisleRepetitions, fingerLength, thumbLength, palmLength);
+        validateRepetitionBounds(aisleRepetitions, fingerLength, thumbLength, palmLength);
+        this.aisleRepetitionRanges = Arrays.stream(aisleRepetitions).map(range -> Arrays.copyOf(range, 2)).toArray(int[][]::new);
         this.aisleRepetitions = copyRepetitionRanges(this.aisleRepetitionRanges);
         this.centerOffset = centerOffset.clone();
         validateCenterOffset();
@@ -210,11 +210,10 @@ public class BlockPattern {
         return copy;
     }
 
-    private static int[][] validateAndCopyRepetitions(int[][] repetitions, int aisleCount, int height, int width) {
+    public static void validateRepetitionBounds(int[][] repetitions, int aisleCount, int height, int width) {
         if (repetitions.length != aisleCount) {
             throw new IllegalArgumentException("Aisle repetition count does not match the pattern depth");
         }
-        int[][] copy = new int[aisleCount][2];
         long repeatedAisles = 0;
         long combinations = 1;
         for (int aisle = 0; aisle < aisleCount; aisle++) {
@@ -224,8 +223,6 @@ public class BlockPattern {
             int min = repetitions[aisle][0];
             int max = repetitions[aisle][1];
             validateAisleRepetitionRange(min, max);
-            copy[aisle][0] = min;
-            copy[aisle][1] = max;
             repeatedAisles = Math.addExact(repeatedAisles, max);
             combinations = Math.multiplyExact(combinations, (long) max - min + 1);
             if (combinations > MAX_REPETITION_COMBINATIONS) {
@@ -236,7 +233,6 @@ public class BlockPattern {
         if (expandedBlocks > MAX_EXPANDED_PATTERN_BLOCKS) {
             throw new IllegalArgumentException("Expanded pattern exceeds " + MAX_EXPANDED_PATTERN_BLOCKS + " blocks");
         }
-        return copy;
     }
 
     private static int[] findFixedAisleRepetitions(int[][] repetitions) {

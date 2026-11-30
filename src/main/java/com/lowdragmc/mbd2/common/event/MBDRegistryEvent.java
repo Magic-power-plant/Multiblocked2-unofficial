@@ -7,7 +7,9 @@ import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.CommonProxy;
 import com.lowdragmc.mbd2.common.data.MBDMachineDefinitionTypes;
 import com.lowdragmc.mbd2.common.data.MBDTraitDefinitionTypes;
-import com.lowdragmc.mbd2.common.gui.editor.MultiblockMachineProject;
+import com.lowdragmc.mbd2.common.machine.definition.DefinitionValidator;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationReport;
+import net.minecraft.nbt.CompoundTag;
 import com.lowdragmc.mbd2.common.machine.definition.MBDMachineDefinition;
 import com.lowdragmc.mbd2.common.trait.TraitDefinition;
 import net.minecraft.nbt.NbtIo;
@@ -17,6 +19,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.DataInputStream;
 import java.io.File;
+import java.util.ArrayDeque;
 import java.util.function.Supplier;
 
 /**
@@ -51,6 +54,21 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
             MBDRegistries.MACHINE_DEFINITIONS.register(definition.id(), definition);
         }
 
+        public DefinitionValidationReport registerProject(MBDMachineDefinition definition, File file, CompoundTag tag, Class<?> resourceOwner) {
+            var report = DefinitionValidator.machine(definition, tag, file, MBDRegistries.RECIPE_TYPES.keys(), resourceOwner);
+            if (!report.hasErrors()) {
+                var pending = new ArrayDeque<Runnable>();
+                try {
+                    register(definition.loadProductiveTag(resourceOwner == null ? file : null, tag, pending));
+                    CommonProxy.getPostTask().addAll(pending);
+                } catch (RuntimeException e) {
+                    report.add(DefinitionValidationReport.Severity.ERROR, "definition", "registration_failed", e.toString());
+                }
+            }
+            report.log();
+            return report;
+        }
+
         /**
          * Register a machine definition from a file.
          *
@@ -67,7 +85,7 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
             try {
                 var tag = NbtIo.read(file);
                 if (tag == null) throw new Exception("tag is null");
-                register(definitionType.creator().get().loadProductiveTag(file, tag, CommonProxy.getPostTask()));
+                registerProject(definitionType.creator().get(), file, tag, null);
             } catch (Exception e) {
                 LDLib.LOGGER.error("error could not load the project from file {}", file, e);
             }
@@ -93,12 +111,9 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
                 LDLib.LOGGER.error("error could not find the project from resource {}", projectFile);
                 return;
             }
-            try {
-                var tag = NbtIo.read(new DataInputStream(inputstream));
-                if ("mb".equals(type)) {
-                    MultiblockMachineProject.expandPatternReferences(source, projectFile, tag);
-                }
-                register(definitionType.creator().get().loadProductiveTag(null, tag, CommonProxy.getPostTask()));
+            try (var input = new DataInputStream(inputstream)) {
+                var tag = NbtIo.read(input);
+                registerProject(definitionType.creator().get(), new File(projectFile), tag, source);
             } catch (Exception e) {
                 LDLib.LOGGER.error("error could not load the project from resource {}", projectFile, e);
             }
@@ -123,6 +138,21 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
             MBDRegistries.RECIPE_TYPES.register(recipeType.getRegistryName(), recipeType);
         }
 
+        public DefinitionValidationReport registerProject(File file, CompoundTag tag, boolean resource) {
+            var report = DefinitionValidator.recipeType(tag, file);
+            if (!report.hasErrors()) {
+                var pending = new ArrayDeque<Runnable>();
+                try {
+                    register(com.lowdragmc.mbd2.api.recipe.MBDRecipeType.createDefault().loadProductiveTag(resource ? null : file, tag, pending));
+                    CommonProxy.getPostTask().addAll(pending);
+                } catch (RuntimeException e) {
+                    report.add(DefinitionValidationReport.Severity.ERROR, "recipe_type", "registration_failed", e.toString());
+                }
+            }
+            report.log();
+            return report;
+        }
+
         /**
          * Register a recipe type from a file.
          *
@@ -132,7 +162,7 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
             try {
                 var tag = NbtIo.read(file);
                 if (tag == null) throw new Exception("tag is null");
-                register(com.lowdragmc.mbd2.api.recipe.MBDRecipeType.createDefault().loadProductiveTag(null, tag, CommonProxy.getPostTask()));
+                registerProject(file, tag, false);
             } catch (Exception e) {
                 LDLib.LOGGER.error("error could not load the project from file {}", file, e);
             }
@@ -150,9 +180,9 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
                 LDLib.LOGGER.error("error could not find the project from resource {}", projectFile);
                 return;
             }
-            try {
-                var tag = NbtIo.read(new DataInputStream(inputstream));
-                register(com.lowdragmc.mbd2.api.recipe.MBDRecipeType.createDefault().loadProductiveTag(null, tag, CommonProxy.getPostTask()));
+            try (var input = new DataInputStream(inputstream)) {
+                var tag = NbtIo.read(input);
+                registerProject(new File(projectFile), tag, true);
             } catch (Exception e) {
                 LDLib.LOGGER.error("error could not load the project from resource {}", projectFile, e);
             }

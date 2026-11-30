@@ -5,6 +5,8 @@ import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegister;
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
 import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
 import com.lowdragmc.mbd2.MBD2;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationContext;
+import com.lowdragmc.mbd2.common.gui.editor.multiblock.BlockPlaceholder;
 import com.lowdragmc.mbd2.api.blockentity.IMachineBlockEntity;
 import com.lowdragmc.mbd2.api.machine.IMultiPart;
 import com.lowdragmc.mbd2.api.pattern.BlockPattern;
@@ -28,6 +30,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 
 import javax.annotation.Nullable;
+import com.mojang.datafixers.util.Either;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
@@ -194,6 +197,13 @@ public class MultiblockMachineDefinition extends MBDMachineDefinition {
      */
     @Override
     public MultiblockMachineDefinition loadProductiveTag(@Nullable File file, CompoundTag projectTag, Deque<Runnable> postTask) {
+        if (file != null) {
+            try {
+                MultiblockMachineProject.expandPatternReferences(file, projectTag);
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Cannot resolve patterns for " + file, e);
+            }
+        }
         super.loadProductiveTag(file, projectTag, postTask);
         postTask.add(() -> {
             // load multiblock settings
@@ -205,13 +215,6 @@ public class MultiblockMachineDefinition extends MBDMachineDefinition {
                 }
             }
             // setup block patterns
-            if (file != null) {
-                try {
-                    MultiblockMachineProject.expandPatternReferences(file, projectTag);
-                } catch (IOException e) {
-                    MBD2.LOGGER.error("Failed to load multiblock pattern json for {}", file, e);
-                }
-            }
             var predicateResource = new PredicateResource();
             predicateResource.deserializeNBT(projectTag.getCompound("resources").getCompound(PredicateResource.RESOURCE_NAME));
             var patternEntries = loadPatternEntries(projectTag);
@@ -488,10 +491,57 @@ public class MultiblockMachineDefinition extends MBDMachineDefinition {
         return result.toArray(BlockPattern[]::new);
     }
 
+    void validatePatterns(DefinitionValidationContext root) {
+        var project = root.tag();
+        var entries = root.list("patterns", Tag.TAG_COMPOUND);
+        var resources = project.getCompound("resources").getCompound(PredicateResource.RESOURCE_NAME);
+        var predicates = new PredicateResource();
+        for (int i = 0; i < Math.max(1, entries.size()); i++) {
+            var pattern = entries.isEmpty() ? project : entries.getCompound(i);
+            var context = root.child(entries.isEmpty() ? "" : "patterns[" + i + "]", pattern);
+            try {
+                var grid = MultiblockMachineProject.deserializeBlockPlaceholders(pattern.getCompound("placeholders"), predicates);
+                var axis = patternAxis(pattern);
+                var ranges = repetitions(pattern, grid, axis);
+                int aisleCount = ranges.length;
+                int cellsPerAisle = grid.length * grid[0].length * grid[0][0].length / aisleCount;
+                BlockPattern.validateRepetitionBounds(ranges, aisleCount, 1, cellsPerAisle);
+                MultiblockMachineProject.validateLayout(grid, axis, ranges);
+                validatePredicates(context, grid, resources);
+            } catch (RuntimeException e) {
+                context.error("placeholders", "invalid_pattern", e.toString());
+            }
+        }
+    }
+
+    private static void validatePredicates(DefinitionValidationContext context, BlockPlaceholder[][][] grid, CompoundTag resources) {
+        var seen = new HashSet<Either<String, File>>();
+        for (int x = 0; x < grid.length; x++) {
+            for (int y = 0; y < grid[x].length; y++) {
+                for (int z = 0; z < grid[x][y].length; z++) {
+                    for (var ref : grid[x][y][z].getPredicates()) {
+                        if (seen.add(ref) && !ref.map(key -> key.equals("any") || key.equals("air") || resources.contains(key), File::isFile)) {
+                            context.error("placeholders.pattern[" + x + "][" + y + "][" + z + "]", "unknown_predicate", ref.toString());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private LoadedPattern loadPattern(CompoundTag patternTag, PredicateResource predicateResource) {
         var placeholders = MultiblockMachineProject.deserializeBlockPlaceholders(patternTag.getCompound("placeholders"), predicateResource);
-        var layerAxisName = patternTag.getString("layer_axis");
-        var layerAxis = layerAxisName.isBlank() ? Direction.Axis.Y : Direction.Axis.valueOf(layerAxisName);
+        var layerAxis = patternAxis(patternTag);
+        var aisleRepetitions = repetitions(patternTag, placeholders, layerAxis);
+        return new LoadedPattern(patternTag, createBlockPattern(placeholders, layerAxis, aisleRepetitions, this), aisleRepetitions);
+    }
+
+    private static Direction.Axis patternAxis(CompoundTag patternTag) {
+        var name = patternTag.getString("layer_axis");
+        return name.isBlank() ? Direction.Axis.Y : Direction.Axis.valueOf(name.toUpperCase(Locale.ROOT));
+    }
+
+    private static int[][] repetitions(CompoundTag patternTag, BlockPlaceholder[][][] placeholders, Direction.Axis layerAxis) {
         var aisleLength = switch (layerAxis) {
             case X -> placeholders.length;
             case Y -> placeholders[0].length;
@@ -507,7 +557,7 @@ public class MultiblockMachineDefinition extends MBDMachineDefinition {
             aisleRepetitions[i][1] = i * 2 + 1 < repetitions.length ? repetitions[i * 2 + 1] : aisleRepetitions[i][0];
             BlockPattern.validateAisleRepetitionRange(aisleRepetitions[i][0], aisleRepetitions[i][1]);
         }
-        return new LoadedPattern(patternTag, createBlockPattern(placeholders, layerAxis, aisleRepetitions, this), aisleRepetitions);
+        return aisleRepetitions;
     }
 
     private void appendPatternShapeInfos(List<MultiblockShapeInfo> shapeInfos, BlockPattern pattern) {

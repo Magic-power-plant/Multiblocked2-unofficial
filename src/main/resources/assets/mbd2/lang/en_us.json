@@ -1,4 +1,5 @@
 {
+  "mbd2.gui.editor.validation": "Project validation",
   "item.mbd2.mbd_gadgets": "MBD Gadgets",
   "item.mbd2.mbd_gadgets.tooltip": "§2Shift + right click to switch the gadget modes.§r",
   "item.mbd2.mbd_gadgets.multiblock_builder": "MBD Gadgets - §cMultiblock Builder§r",

@@ -48,13 +48,19 @@ public final class MBDRecipeConditions {
         MBDRegistries.RECIPE_CONDITIONS.register(RedstoneSignalCondition.INSTANCE.getType(), RedstoneSignalCondition.class);
         if (MBD2.isCreateLoaded()) {
             MBDRegistries.RECIPE_CONDITIONS.register(CreateRotationCondition.INSTANCE.getType(), CreateRotationCondition.class);
+        } else {
+            OptionalRecipeReferences.CONDITION.unavailable("create", "create_rotation");
         }
         if (MBD2.isMekanismLoaded()) {
             MBDRegistries.RECIPE_CONDITIONS.register(MEKTemperatureCondition.INSTANCE.getType(), MEKTemperatureCondition.class);
+        } else {
+            OptionalRecipeReferences.CONDITION.unavailable("mekanism", "mekanism_heat");
         }
         if (MBD2.isPneumaticCraftLoaded()) {
             MBDRegistries.RECIPE_CONDITIONS.register(PNCTemperatureCondition.INSTANCE.getType(), PNCTemperatureCondition.class);
             MBDRegistries.RECIPE_CONDITIONS.register(PNCPressureCondition.INSTANCE.getType(), PNCPressureCondition.class);
+        } else {
+            OptionalRecipeReferences.CONDITION.unavailable("pneumaticcraft", "pneumatic_temperature", "pneumatic_pressure");
         }
         ModLoader.get().postEvent(new MBDRegistryEvent.RecipeCondition());
         MBDRegistries.RECIPE_CONDITIONS.freeze();

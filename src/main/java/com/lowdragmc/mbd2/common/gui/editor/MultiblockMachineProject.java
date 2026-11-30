@@ -1,7 +1,6 @@
 package com.lowdragmc.mbd2.common.gui.editor;
 
 import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegister;
-import com.lowdragmc.lowdraglib.gui.editor.data.IProject;
 import com.lowdragmc.lowdraglib.gui.editor.data.Resources;
 import com.lowdragmc.lowdraglib.gui.editor.data.resource.Resource;
 import com.lowdragmc.lowdraglib.gui.editor.ui.Editor;
@@ -15,10 +14,12 @@ import com.lowdragmc.mbd2.api.pattern.predicates.PredicateBlocks;
 import com.lowdragmc.mbd2.api.pattern.predicates.SimplePredicate;
 import com.lowdragmc.mbd2.api.pattern.util.RelativeDirection;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationReport;
 import com.lowdragmc.mbd2.common.gui.editor.multiblock.BlockPlaceholder;
 import com.lowdragmc.mbd2.common.gui.editor.multiblock.MultiblockAreaPanel;
 import com.lowdragmc.mbd2.common.gui.editor.multiblock.MultiblockPatternPanel;
 import com.lowdragmc.mbd2.common.machine.definition.MultiblockMachineDefinition;
+import com.lowdragmc.mbd2.common.machine.definition.DefinitionValidator;
 import com.lowdragmc.mbd2.common.machine.definition.config.*;
 import com.lowdragmc.mbd2.utils.ControllerBlockInfo;
 import lombok.Getter;
@@ -27,7 +28,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
-import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
@@ -50,7 +50,6 @@ import java.util.*;
 public class MultiblockMachineProject extends MachineProject {
     private static final int MAX_PATTERN_REPETITION = BlockPattern.MAX_AISLE_REPETITION;
 
-    private transient File loadingFile;
     protected BlockPlaceholder[][][] blockPlaceholders;
     protected Direction.Axis layerAxis = Direction.Axis.Y;
     protected int[][] aisleRepetitions;
@@ -306,6 +305,66 @@ public class MultiblockMachineProject extends MachineProject {
             case Y -> blockPlaceholders[0][0].length;
             case Z -> blockPlaceholders[0].length;
         };
+        var layout = validateLayout(blockPlaceholders, layerAxis, aisleRepetitions);
+        var controller = layout.controller();
+        var predicate = new TraceabilityPredicate[aisleLength][aisleHeight][rowWidth];
+        var x = 0;
+        for (BlockPlaceholder[][] xSlice : blockPlaceholders) {
+            var y = 0;
+            for (BlockPlaceholder[] ySlice : xSlice) {
+                var z = 0;
+                for (BlockPlaceholder placeholder : ySlice) {
+                    var traceabilityPredicate = placeholder.getPredicates().stream()
+                            .map(placeholder.getPredicateResource()::getResource)
+                            .filter(Objects::nonNull)
+                            .map(TraceabilityPredicate::new)
+                            .reduce(TraceabilityPredicate::or)
+                            .orElse(new TraceabilityPredicate());
+                    if (placeholder == controller) {
+                        if (shapeInfo) {
+                            traceabilityPredicate = new TraceabilityPredicate(new SimplePredicate(state ->
+                                    state.getBlockState().getBlock() == MBDRegistries.FAKE_MACHINE().block(), () -> new BlockInfo[]{new ControllerBlockInfo()}));
+                        } else {
+                            if (definition.multiblockSettings().catalyst().isEnable() && definition.multiblockSettings().catalyst().getCandidates().isEnable()) {
+                                for (var block : definition.multiblockSettings().catalyst().getCandidates().getValue()) {
+                                    traceabilityPredicate = new TraceabilityPredicate(new PredicateBlocks(block)).or(traceabilityPredicate);
+                                }
+                            }
+                            traceabilityPredicate = new TraceabilityPredicate(new PredicateBlocks(definition.block())).or(traceabilityPredicate);
+                        }
+                        traceabilityPredicate.setController();
+                    }
+                    if (Direction.Axis.X == layerAxis) {
+                        predicate[x][y][z] = traceabilityPredicate;
+                    } else if (Direction.Axis.Y == layerAxis) {
+                        predicate[y][x][z] = traceabilityPredicate;
+                    } else {
+                        predicate[z][x][y] = traceabilityPredicate;
+                    }
+                    z++;
+                }
+                y++;
+            }
+            x++;
+        }
+        var controllerFace = controller.getFacing().getAxis() == Direction.Axis.Y ? Direction.NORTH : controller.getFacing();
+        var structureDir = new RelativeDirection[3];
+        structureDir[0] = RelativeDirection.getSliceYDirection(layerAxis, controllerFace);
+        structureDir[1] = RelativeDirection.getSliceXDirection(layerAxis, controllerFace);
+        structureDir[2] = RelativeDirection.getAisleDirection(layerAxis, controllerFace);
+        var pattern = new BlockPattern(predicate, structureDir, aisleRepetitions, layout.centerOffset());
+        pattern.mbd2$setBaseFacing(controllerFace);
+        return pattern;
+    }
+
+    public record PatternLayout(BlockPlaceholder controller, int[] centerOffset) {}
+
+    public static PatternLayout validateLayout(BlockPlaceholder[][][] blockPlaceholders, Direction.Axis layerAxis, int[][] aisleRepetitions) {
+        int aisleLength = switch (layerAxis) {
+            case X -> blockPlaceholders.length;
+            case Y -> blockPlaceholders[0].length;
+            case Z -> blockPlaceholders[0][0].length;
+        };
         if (aisleRepetitions.length != aisleLength) {
             throw new IllegalArgumentException("Aisle repetition count does not match the " + layerAxis + " axis length");
         }
@@ -372,54 +431,7 @@ public class MultiblockMachineProject extends MachineProject {
             case Z -> new int[]{controllerY, controllerX, controllerZ, minBeforeController, maxBeforeController};
         };
 
-        var predicate = new TraceabilityPredicate[aisleLength][aisleHeight][rowWidth];
-        var x = 0;
-        for (BlockPlaceholder[][] xSlice : blockPlaceholders) {
-            var y = 0;
-            for (BlockPlaceholder[] ySlice : xSlice) {
-                var z = 0;
-                for (BlockPlaceholder placeholder : ySlice) {
-                    var traceabilityPredicate = placeholder.getPredicates().stream()
-                            .map(placeholder.getPredicateResource()::getResource)
-                            .filter(Objects::nonNull)
-                            .map(TraceabilityPredicate::new)
-                            .reduce(TraceabilityPredicate::or)
-                            .orElse(new TraceabilityPredicate());
-                    if (placeholder == controller) {
-                        if (shapeInfo) {
-                            traceabilityPredicate = new TraceabilityPredicate(new SimplePredicate(state ->
-                                    state.getBlockState().getBlock() == MBDRegistries.FAKE_MACHINE().block(), () -> new BlockInfo[]{new ControllerBlockInfo()}));
-                        } else {
-                            if (definition.multiblockSettings().catalyst().isEnable() && definition.multiblockSettings().catalyst().getCandidates().isEnable()) {
-                                for (var block : definition.multiblockSettings().catalyst().getCandidates().getValue()) {
-                                    traceabilityPredicate = new TraceabilityPredicate(new PredicateBlocks(block)).or(traceabilityPredicate);
-                                }
-                            }
-                            traceabilityPredicate = new TraceabilityPredicate(new PredicateBlocks(definition.block())).or(traceabilityPredicate);
-                        }
-                        traceabilityPredicate.setController();
-                    }
-                    if (Direction.Axis.X == layerAxis) {
-                        predicate[x][y][z] = traceabilityPredicate;
-                    } else if (Direction.Axis.Y == layerAxis) {
-                        predicate[y][x][z] = traceabilityPredicate;
-                    } else {
-                        predicate[z][x][y] = traceabilityPredicate;
-                    }
-                    z++;
-                }
-                y++;
-            }
-            x++;
-        }
-        var controllerFace = controller.getFacing().getAxis() == Direction.Axis.Y ? Direction.NORTH : controller.getFacing();
-        var structureDir = new RelativeDirection[3];
-        structureDir[0] = RelativeDirection.getSliceYDirection(layerAxis, controllerFace);
-        structureDir[1] = RelativeDirection.getSliceXDirection(layerAxis, controllerFace);
-        structureDir[2] = RelativeDirection.getAisleDirection(layerAxis, controllerFace);
-        var pattern = new BlockPattern(predicate, structureDir, aisleRepetitions, centerOffset);
-        pattern.mbd2$setBaseFacing(controllerFace);
-        return pattern;
+        return new PatternLayout(controller, centerOffset);
     }
 
     /**
@@ -443,41 +455,27 @@ public class MultiblockMachineProject extends MachineProject {
         return new File(editor.getWorkSpace(), "multiblock");
     }
 
-    /**
-     * Saves the project using the split-pattern manifest format and reloads the runtime definition when registered.
-     *
-     * @param file requested project file or directory
-     */
     @Override
-    public void saveProject(File file) {
-        saveProjectChecked(file);
-    }
-
-    /**
-     * Saves the manifest and all pattern files, reporting the actual result to the editor.
-     */
-    public boolean saveProjectChecked(File file) {
+    protected void writeProject(File file, CompoundTag tag) throws IOException {
+        writeProjectFile(file, tag);
         try {
-            writeProjectFile(file, serializeNBT());
-            try {
-                reloadRuntimeDefinition(file);
-            } catch (IOException | RuntimeException e) {
-                MBD2.LOGGER.warn("Saved multiblock project {}, but runtime reload failed", file, e);
-            }
-            return true;
-        } catch (IOException | RuntimeException e) {
-            MBD2.LOGGER.error("Failed to save multiblock project {}", file, e);
-            return false;
+            reloadRuntimeDefinition(file, tag);
+        } catch (RuntimeException e) {
+            MBD2.LOGGER.warn("Saved multiblock project {}, but runtime reload failed", file, e);
         }
     }
 
-    private void reloadRuntimeDefinition(File file) throws IOException {
+    private void reloadRuntimeDefinition(File file, CompoundTag tag) {
         if (!(MBDRegistries.MACHINE_DEFINITIONS.get(getDefinition().id()) instanceof MultiblockMachineDefinition definition)) {
             return;
         }
         var projectFile = existingProjectFile(file);
-        var tag = NbtIo.read(projectFile);
-        if (tag == null) {
+        // The editor can reference a newly saved recipe type that will only be registered after restart.
+        var report = DefinitionValidator.machine(definition, tag, projectFile, MBDRegistries.RECIPE_TYPES.keys(), null);
+        if (report.hasErrors()) {
+            report.log();
+            getLastValidation().add(DefinitionValidationReport.Severity.WARNING,
+                    "definition", "runtime_reload_skipped", report.describe());
             return;
         }
         synchronized (MultiblockMachineDefinition.CATALYST_CANDIDATES) {
@@ -489,29 +487,8 @@ public class MultiblockMachineProject extends MachineProject {
         postTask.forEach(Runnable::run);
     }
 
-    /**
-     * Loads a multiblock project from disk.
-     *
-     * @param file flat legacy file, manifest file, or project directory
-     * @return loaded project, or {@code null} when the project cannot be read
-     */
-    @Nullable
     @Override
-    public IProject loadProject(File file) {
-        try {
-            var tag = readProjectFile(file);
-            if (tag != null) {
-                var proj = new MultiblockMachineProject();
-                proj.loadingFile = existingProjectFile(file);
-                proj.deserializeNBT(tag);
-                proj.loadingFile = null;
-                return proj;
-            }
-        } catch (IOException | RuntimeException e) {
-            MBD2.LOGGER.error("Failed to load multiblock project {}", file, e);
-        }
-        return null;
-    }
+    protected File sourceFile(File file) { return existingProjectFile(file); }
 
     /**
      * Serializes the base project plus selected multiblock pattern data.
@@ -655,7 +632,7 @@ public class MultiblockMachineProject extends MachineProject {
     /**
      * Deserializes base project state and all multiblock pattern snapshots.
      *
-     * <p>When {@link #loadingFile} is set, pattern references are expanded before the base project reads resources and
+     * <p>File validation expands pattern references before the base project reads resources and
      * definitions. The selected pattern is clamped and applied to the mutable editor fields.</p>
      *
      * @param tag project NBT
@@ -664,13 +641,6 @@ public class MultiblockMachineProject extends MachineProject {
     public void deserializeNBT(CompoundTag tag) {
         if (tag == null) {
             throw new IllegalArgumentException("Multiblock project data is missing");
-        }
-        if (loadingFile != null) {
-            try {
-                expandPatternReferences(loadingFile, tag);
-            } catch (IOException e) {
-                throw new IllegalArgumentException("Failed to load multiblock pattern JSON for " + loadingFile, e);
-            }
         }
         super.deserializeNBT(tag);
         if (!(resources.resources.get(PredicateResource.RESOURCE_NAME) instanceof PredicateResource resource)) {

@@ -2,7 +2,8 @@ package com.lowdragmc.mbd2.common.gui.editor;
 
 import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegister;
 import com.lowdragmc.lowdraglib.gui.editor.configurator.IConfigurableWidget;
-import com.lowdragmc.lowdraglib.gui.editor.data.IProject;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationReport;
+import com.lowdragmc.mbd2.common.machine.definition.DefinitionValidator;
 import com.lowdragmc.lowdraglib.gui.editor.data.Resources;
 import com.lowdragmc.lowdraglib.gui.editor.data.resource.ColorsResource;
 import com.lowdragmc.lowdraglib.gui.editor.data.resource.EntriesResource;
@@ -19,12 +20,9 @@ import com.lowdragmc.mbd2.common.gui.editor.recipe.RecipeXEIUIPanel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
-import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -37,7 +35,7 @@ import java.util.Map;
 @Getter
 @LDLRegister(name = "rt", group = "editor.machine")
 @NoArgsConstructor
-public class RecipeTypeProject implements IProject {
+public class RecipeTypeProject extends ValidatedProject {
     /**
      * Project-local editor resources.
      */
@@ -193,52 +191,9 @@ public class RecipeTypeProject implements IProject {
         return new File(editor.getWorkSpace(), "recipe_type");
     }
 
-    /**
-     * Writes the project NBT to disk.
-     *
-     * @param file target project file
-     */
     @Override
-    public void saveProject(File file) {
-        saveProjectChecked(file);
-    }
-
-    /**
-     * Writes the recipe project and reports failures to the editor layer.
-     *
-     * @param file target project file
-     * @return {@code true} when the target was atomically replaced and verified
-     */
-    public boolean saveProjectChecked(File file) {
-        try {
-            MachineProject.writeCompoundTagAtomically(file, serializeNBT());
-            return true;
-        } catch (IOException | RuntimeException e) {
-            MBD2.LOGGER.error("Failed to save recipe type project {}", file, e);
-            return false;
-        }
-    }
-
-    /**
-     * Loads a recipe-type project from disk.
-     *
-     * @param file source project file
-     * @return loaded project, or {@code null} when the file cannot be read
-     */
-    @Nullable
-    @Override
-    public IProject loadProject(File file) {
-        try {
-            var tag = NbtIo.read(file);
-            if (tag != null) {
-                var proj = new RecipeTypeProject();
-                proj.deserializeNBT(tag);
-                return proj;
-            }
-        } catch (IOException | RuntimeException e) {
-            MBD2.LOGGER.error("Failed to load recipe type project {}", file, e);
-        }
-        return null;
+    protected DefinitionValidationReport validateProject(File file, CompoundTag tag) {
+        return DefinitionValidator.recipeType(tag, file);
     }
 
     /**
@@ -249,7 +204,7 @@ public class RecipeTypeProject implements IProject {
     @Override
     public void onLoad(Editor editor) {
         if (editor instanceof MachineEditor machineEditor) {
-            IProject.super.onLoad(editor);
+            super.onLoad(editor);
             var tabContainer = machineEditor.getTabPages();
             var recipeTypePanel = new RecipeTypePanel(recipeType, machineEditor);
             var recipeXEIUIPanel = new RecipeXEIUIPanel(machineEditor, getUi(), false);

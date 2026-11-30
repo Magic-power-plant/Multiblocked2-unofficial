@@ -8,6 +8,9 @@ import com.lowdragmc.lowdraglib.gui.editor.ui.*;
 import com.lowdragmc.lowdraglib.gui.widget.DialogWidget;
 import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
 import com.lowdragmc.mbd2.MBD2;
+import com.lowdragmc.mbd2.api.validation.DefinitionValidationReport;
+import com.lowdragmc.lowdraglib.gui.widget.DraggableScrollableWidgetGroup;
+import com.lowdragmc.lowdraglib.gui.widget.TextBoxWidget;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.nbt.CompoundTag;
@@ -82,6 +85,7 @@ public class MachineEditor extends Editor implements ILDLRegisterClient {
     public void loadProject(IProject project) {
         if (project == null || project instanceof MachineProject || project instanceof RecipeTypeProject) {
             super.loadProject(project);
+            if (project instanceof ValidatedProject loaded) showValidation(loaded.getLastValidation());
         } else {
             throw new IllegalArgumentException("Invalid project type");
         }
@@ -105,10 +109,10 @@ public class MachineEditor extends Editor implements ILDLRegisterClient {
         var target = saveTarget(project, currentFile);
         if (saveProjectToFile(project, target)) {
             setCurrentProjectFile(target);
-            DialogWidget.showNotification(this, "ldlib.gui.editor.menu.save", "ldlib.gui.compass.save_success");
+            showSaveResult(project, true);
             callback.accept(true);
         } else {
-            showSaveFailure();
+            showSaveResult(project, false);
             callback.accept(false);
         }
     }
@@ -138,10 +142,10 @@ public class MachineEditor extends Editor implements ILDLRegisterClient {
                     var target = saveTarget(project, requested);
                     if (saveProjectToFile(project, target)) {
                         setCurrentProjectFile(target);
-                        DialogWidget.showNotification(this, "ldlib.gui.editor.menu.save", "ldlib.gui.compass.save_success");
+                        showSaveResult(project, true);
                         callback.accept(true);
                     } else {
-                        showSaveFailure();
+                        showSaveResult(project, false);
                         callback.accept(false);
                     }
                 });
@@ -187,15 +191,7 @@ public class MachineEditor extends Editor implements ILDLRegisterClient {
 
     private boolean saveProjectToFile(IProject project, File file) {
         try {
-            if (project instanceof MultiblockMachineProject multiblockProject) {
-                return multiblockProject.saveProjectChecked(file);
-            }
-            if (project instanceof MachineProject machineProject) {
-                return machineProject.saveProjectChecked(file);
-            }
-            if (project instanceof RecipeTypeProject recipeProject) {
-                return recipeProject.saveProjectChecked(file);
-            }
+            if (project instanceof ValidatedProject validated) return validated.saveProjectChecked(file);
             MBD2.LOGGER.error("Unsupported editor project type: {}", project.getClass().getName());
             return false;
         } catch (RuntimeException e) {
@@ -218,7 +214,25 @@ public class MachineEditor extends Editor implements ILDLRegisterClient {
         return parent == null ? new File(name) : new File(parent, name);
     }
 
-    private void showSaveFailure() {
-        DialogWidget.showNotification(this, "ldlib.gui.editor.menu.save", "mbd2.gui.editor.save_failed");
+    private void showSaveResult(IProject project, boolean saved) {
+        if (project instanceof ValidatedProject validated && validated.getLastValidation() != null &&
+                (saved || validated.getLastValidation().hasErrors()) && showValidation(validated.getLastValidation())) return;
+        DialogWidget.showNotification(this, "ldlib.gui.editor.menu.save", saved ? "ldlib.gui.compass.save_success" : "mbd2.gui.editor.save_failed");
+    }
+
+    boolean showValidation(DefinitionValidationReport report) {
+        if (report == null || report.issues().isEmpty()) return false;
+        var dialog = new DialogWidget(this, true);
+        int width = Math.min(getSize().width, 400);
+        int height = Math.min(getSize().height, 240);
+        var body = DialogWidget.createContainer(dialog, width, height, "mbd2.gui.editor.validation");
+        var scroll = new DraggableScrollableWidgetGroup(4, 4, width - 8, height - 44);
+        var lines = new java.util.ArrayList<String>();
+        lines.add(report.definitionId() + " (" + report.projectFile() + ")");
+        report.issues().forEach(issue -> lines.add(issue.toString()));
+        scroll.addWidget(new TextBoxWidget(2, 2, width - 20, lines).setFontColor(0xffffffff));
+        body.addWidget(scroll);
+        DialogWidget.createButton(body, (width - 60) / 2, height - 34, 60, 15, "ldlib.gui.tips.confirm", dialog::close);
+        return true;
     }
 }
