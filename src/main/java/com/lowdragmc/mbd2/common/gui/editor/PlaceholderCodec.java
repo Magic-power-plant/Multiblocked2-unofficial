@@ -181,7 +181,7 @@ final class PlaceholderCodec {
     private static BlockPlaceholder deserializeHolder(PredicateResource predicateResource,
                                                       CompoundTag tag,
                                                       List<Either<String, File>> predicateRefs) {
-        if (tag.contains("predicates") && tag.contains("isController") && tag.contains("facing")) {
+        if (hasIndexedPredicates(tag) && tag.contains("isController") && tag.contains("facing")) {
             if (!(tag.get("isController") instanceof NumericTag)) {
                 throw new IllegalArgumentException("Holder controller flag is not numeric");
             }
@@ -207,6 +207,15 @@ final class PlaceholderCodec {
             }
         }
         return BlockPlaceholder.fromTag(predicateResource, tag);
+    }
+
+    /**
+     * Distinguishes indexed predicate references from the inline string/compound lists used by legacy projects.
+     */
+    private static boolean hasIndexedPredicates(CompoundTag tag) {
+        var predicates = tag.get("predicates");
+        return predicates instanceof IntArrayTag ||
+                predicates instanceof ListTag list && list.stream().allMatch(NumericTag.class::isInstance);
     }
 
     private static int[] deserializePlaceholderPattern(CompoundTag placeHoldersTag, int xSize, int ySize, int zSize) {
