@@ -32,10 +32,11 @@ import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -571,10 +572,7 @@ public class RecipeLogic implements IEnhancedManaged {
      * @return matching candidates in global priority order
      */
     protected List<MBDRecipe> searchRecipes(Predicate<? super MBDRecipe> candidateFilter) {
-        return machine.getRecipeTypes().stream()
-                .flatMap(recipeType -> recipeType.searchRecipe(getRecipeManager(), this.machine, candidateFilter).stream())
-                .sorted(Comparator.comparingInt(r -> r.priority))
-                .toList();
+        return collectMatches(type -> type.searchRecipe(getRecipeManager(), machine, candidateFilter));
     }
 
     /**
@@ -590,10 +588,16 @@ public class RecipeLogic implements IEnhancedManaged {
     protected List<MBDRecipe> searchRecipesById(Set<ResourceLocation> candidateIds) {
         if (candidateIds == null || candidateIds.isEmpty() || !machine.hasProxies()) return List.of();
         RecipeManager recipeManager = getRecipeManager();
-        return machine.getRecipeTypes().stream()
-                .flatMap(recipeType -> recipeType.searchRecipesById(recipeManager, machine, candidateIds).stream())
-                .sorted(Comparator.comparingInt(recipe -> recipe.priority))
-                .toList();
+        return collectMatches(type -> type.searchRecipesById(recipeManager, machine, candidateIds));
+    }
+
+    private List<MBDRecipe> collectMatches(Function<MBDRecipeType, List<MBDRecipe>> search) {
+        var matches = new ArrayList<MBDRecipe>();
+        for (var type : machine.getRecipeTypes()) {
+            matches.addAll(search.apply(type));
+        }
+        MBDRecipe.orderMatches(matches);
+        return Collections.unmodifiableList(matches);
     }
 
     /**
@@ -735,10 +739,7 @@ public class RecipeLogic implements IEnhancedManaged {
         if (!needFuel() || fuelTime > 0) return true;
         lastFuelRecipe = null;
         lastFailureReason = null;
-        var fuelRecipes = machine.getRecipeTypes().stream()
-                .flatMap(recipeType -> recipeType.searchFuelRecipe(getRecipeManager(), machine).stream())
-                .sorted(Comparator.comparingInt(r -> r.priority))
-                .toList();
+        var fuelRecipes = collectMatches(type -> type.searchFuelRecipe(getRecipeManager(), machine));
         for (MBDRecipe recipe : fuelRecipes) {
             recipe = getMachine().modifyFuelRecipe(recipe);
             if (recipe == null) continue;

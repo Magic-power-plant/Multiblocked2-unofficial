@@ -9,6 +9,7 @@ import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.Container;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -18,11 +19,13 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -54,9 +57,8 @@ public abstract class RecipeManagerMixin {
     private void mbd2$cloneVanillaRecipes(Map<ResourceLocation, JsonElement> map, ResourceManager resourceManager, ProfilerFiller profiler, CallbackInfo ci) {
         var mutableRecipes = new HashMap<RecipeType<?>, Map<ResourceLocation, Recipe<?>>>();
         recipes.forEach((type, recipesByName) -> mutableRecipes.put(type, new HashMap<>(recipesByName)));
-        recipes = mutableRecipes;
-        MBDRecipeType.onRecipeManagerLoaded(recipes, MBDRegistries.RECIPE_TYPES.values());
-        mbd2$rebuildReloadedRecipeTables();
+        MBDRecipeType.onRecipeManagerLoaded(mutableRecipes, MBDRegistries.RECIPE_TYPES.values());
+        mbd2$rebuildReloadedRecipeTables(mutableRecipes);
     }
 
     /**
@@ -73,13 +75,13 @@ public abstract class RecipeManagerMixin {
     }
 
     @Unique
-    private void mbd2$rebuildReloadedRecipeTables() {
+    private void mbd2$rebuildReloadedRecipeTables(Map<RecipeType<?>, Map<ResourceLocation, Recipe<?>>> expanded) {
         // apply() keys recipes by their datapack resource locations. Flattening
         // values and calling getId() can collapse distinct entries when a mod
         // reports the same ID for multiple recipe objects (e.g. Croparia soak
         // recipes). Keep both the resource keys and the original type buckets.
         var recipesByName = new LinkedHashMap<ResourceLocation, Recipe<?>>();
-        recipes.values().forEach(entries -> entries.forEach((id, recipe) -> {
+        expanded.values().forEach(entries -> entries.forEach((id, recipe) -> {
             var previous = recipesByName.putIfAbsent(id, recipe);
             if (previous != null && previous != recipe) {
                 var selected = mbd2$selectDuplicateRecipe(id, previous, recipe);
@@ -91,7 +93,7 @@ public abstract class RecipeManagerMixin {
         }));
 
         var recipesByType = new HashMap<RecipeType<?>, Map<ResourceLocation, Recipe<?>>>();
-        recipes.forEach((type, entries) -> {
+        expanded.forEach((type, entries) -> {
             var selectedEntries = new HashMap<ResourceLocation, Recipe<?>>();
             entries.forEach((id, recipe) -> {
                 if (recipesByName.get(id) == recipe) {
@@ -100,15 +102,13 @@ public abstract class RecipeManagerMixin {
             });
             recipesByType.put(type, selectedEntries);
         });
-        recipes = ImmutableMap.copyOf(recipesByType);
-        byName = ImmutableMap.copyOf(recipesByName);
+        mbd2$publishRecipeTables(recipesByType, recipesByName);
         // Preserve apply()'s error state; only replaceRecipes() starts a fresh
         // synchronized table and resets hasErrors.
     }
 
     @Unique
     private void mbd2$replaceRecipeTables(Iterable<Recipe<?>> loadedRecipes) {
-        hasErrors = false;
         var seenByType = new HashMap<RecipeType<?>, Map<ResourceLocation, Recipe<?>>>();
         var recipesByName = new LinkedHashMap<ResourceLocation, Recipe<?>>();
         var seenRecipes = Collections.newSetFromMap(new IdentityHashMap<Recipe<?>, Boolean>());
@@ -144,8 +144,41 @@ public abstract class RecipeManagerMixin {
 
         var recipesByType = new HashMap<RecipeType<?>, Map<ResourceLocation, Recipe<?>>>();
         recipesByName.values().forEach(recipe -> recipesByType.computeIfAbsent(recipe.getType(), type -> new HashMap<>()).put(recipe.getId(), recipe));
-        recipes = ImmutableMap.copyOf(recipesByType);
-        byName = ImmutableMap.copyOf(recipesByName);
+        mbd2$publishRecipeTables(recipesByType, recipesByName);
+        hasErrors = false;
+    }
+
+    @Unique
+    private void mbd2$publishRecipeTables(Map<RecipeType<?>, Map<ResourceLocation, Recipe<?>>> byType,
+                                          Map<ResourceLocation, Recipe<?>> names) {
+        var buckets = ImmutableMap.<RecipeType<?>, Map<ResourceLocation, Recipe<?>>>builder();
+        byType.forEach((type, entries) -> {
+            if (type instanceof MBDRecipeType) {
+                var bucket = ImmutableMap.<ResourceLocation, Recipe<?>>builder();
+                // Distinct datapack entries can report the same object ID. Their keys break that last tie.
+                entries.entrySet().stream().sorted((left, right) -> {
+                    int order = MBDRecipe.SEARCH_ORDER.compare((MBDRecipe) left.getValue(), (MBDRecipe) right.getValue());
+                    return order != 0 ? order : left.getKey().compareTo(right.getKey());
+                }).forEachOrdered(bucket::put);
+                buckets.put(type, bucket.buildOrThrow());
+            } else {
+                buckets.put(type, entries);
+            }
+        });
+        var publishedBuckets = buckets.buildOrThrow();
+        var publishedNames = ImmutableMap.copyOf(names);
+        recipes = publishedBuckets;
+        byName = publishedNames;
+    }
+
+    /** Return the immutable values view of the active MBD bucket, avoiding vanilla's list copy per search. */
+    @SuppressWarnings("unchecked")
+    @Inject(method = "getAllRecipesFor", at = @At("HEAD"), cancellable = true)
+    <C extends Container, T extends Recipe<C>> void mbd2$getRecipeCandidates(RecipeType<T> type,
+                                                                            CallbackInfoReturnable<List<T>> cir) {
+        if (type instanceof MBDRecipeType && recipes.get(type) instanceof ImmutableMap<?, ?> bucket) {
+            cir.setReturnValue((List<T>) bucket.values().asList());
+        }
     }
 
     @Unique

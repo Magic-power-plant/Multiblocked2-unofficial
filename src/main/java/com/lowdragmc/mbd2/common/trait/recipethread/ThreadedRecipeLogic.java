@@ -253,9 +253,8 @@ public class ThreadedRecipeLogic extends RecipeLogic {
      * Searches the assigned recipe first and falls back to one exhaustive discovery search when the assignment no
      * longer matches machine contents.
      *
-     * <p>The assigned-id predicate runs before capability simulation, so a stable lane matches at most its assigned
-     * recipe instead of every recipe in the machine's recipe types. Immutable allowlist snapshots keep this path safe
-     * when the base logic performs searching asynchronously.</p>
+     * <p>A stable lane resolves its assigned ids directly before simulating their capabilities on the server thread.
+     * A miss or a rejected assignment triggers exhaustive discovery.</p>
      *
      * @return raw matches for the assigned recipe, or exhaustive matches during discovery
      */

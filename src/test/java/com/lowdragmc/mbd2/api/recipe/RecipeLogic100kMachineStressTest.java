@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.Util;
 import java.util.function.Consumer;
@@ -124,6 +125,28 @@ class RecipeLogic100kMachineStressTest {
 
     private static Content normalContent(int amount) {
         return new Content(amount, false, 1, 0);
+    }
+
+    @Test
+    void comparesSortingAllocationsForOrderedMatches() {
+        StressTestSupport.requireStressScale();
+        var ordered = new ArrayList<MBDRecipe>();
+        for (int index = 0; index < 128; index++) {
+            var recipe = STRESS_RECIPE.copy(ResourceLocation.fromNamespaceAndPath("mbd2", "stress/order_" + index));
+            recipe.priority = index;
+            ordered.add(recipe);
+        }
+        Comparator<MBDRecipe> priority = Comparator.comparingInt(recipe -> recipe.priority);
+        for (int warmup = 0; warmup < 4096; warmup++) {
+            ordered.sort(priority);
+            MBDRecipe.orderMatches(ordered);
+        }
+        StressTestSupport.measureSearchAllocations("recipe-sort-ordered-matches", () -> {
+            for (int search = 0; search < StressTestSupport.MACHINE_COUNT; search++) ordered.sort(priority);
+        });
+        StressTestSupport.measureSearchAllocations("recipe-check-ordered-matches", () -> {
+            for (int search = 0; search < StressTestSupport.MACHINE_COUNT; search++) MBDRecipe.orderMatches(ordered);
+        });
     }
 
     @Test

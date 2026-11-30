@@ -48,6 +48,22 @@ import java.util.function.Supplier;
 @ParametersAreNonnullByDefault
 @RemapPrefixForJS("kjs$")
 public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Container> {
+    /** Lower priority values run first. Equal priorities use the namespace and then the path. */
+    public static final Comparator<MBDRecipe> SEARCH_ORDER = Comparator.comparingInt((MBDRecipe recipe) -> recipe.priority)
+            .thenComparing(recipe -> recipe.getId().getNamespace())
+            .thenComparing(recipe -> recipe.getId().getPath());
+
+    static void orderMatches(List<MBDRecipe> matches) {
+        // Reload normally supplies an ordered bucket. Scripts may edit priority between searches,
+        // and matches from several types or an exact-ID lookup can arrive in a different order.
+        for (int index = 1; index < matches.size(); index++) {
+            if (SEARCH_ORDER.compare(matches.get(index - 1), matches.get(index)) > 0) {
+                matches.sort(SEARCH_ORDER);
+                return;
+            }
+        }
+    }
+
     public MBDRecipeType recipeType;
     public final ResourceLocation id;
     public final Map<RecipeCapability<?>, List<Content>> inputs;

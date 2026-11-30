@@ -1,7 +1,14 @@
 package com.lowdragmc.mbd2.core.mixins;
 
+import com.google.common.collect.ImmutableTable;
+import com.google.common.collect.Table;
+import com.lowdragmc.mbd2.api.capability.recipe.IO;
+import com.lowdragmc.mbd2.api.capability.recipe.IRecipeCapabilityHolder;
+import com.lowdragmc.mbd2.api.capability.recipe.IRecipeHandler;
+import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
+import com.lowdragmc.mbd2.performance.StressTestSupport;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -10,15 +17,21 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.common.crafting.conditions.ICondition;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -26,6 +39,112 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeManagerMixinTest {
     private static final ResourceLocation SOAK_ID = ResourceLocation.fromNamespaceAndPath("croparia", "soak/sculk_sensor");
+
+    @Test
+    @Tag("performance")
+    void measuresExhaustiveRecipeSearch() throws Throwable {
+        StressTestSupport.requireStressScale();
+        var type = new MBDRecipeType(ResourceLocation.fromNamespaceAndPath("mbd2", "stress"));
+        var loaded = new ArrayList<Recipe<?>>();
+        for (int index = 0; index < 128; index++) {
+            var recipe = mbdRecipe(type, ResourceLocation.fromNamespaceAndPath("mbd2", "stress/" + index));
+            recipe.priority = 127 - index;
+            loaded.add(recipe);
+        }
+        var tables = new TestManager();
+        tables.replace(loaded);
+        var manager = new PublishedManager(tables);
+        for (int warmup = 0; warmup < 4096; warmup++) type.searchRecipe(manager, SEARCH_HOLDER);
+
+        long[] visits = {0};
+        long[] matches = {0};
+        StressTestSupport.measureSearchAllocations("recipe-exhaustive-type-search", () -> {
+            for (int search = 0; search < StressTestSupport.MACHINE_COUNT; search++) {
+                matches[0] += type.searchRecipe(manager, SEARCH_HOLDER, recipe -> {
+                    visits[0]++;
+                    return true;
+                }).size();
+            }
+        });
+        assertEquals((long) StressTestSupport.MACHINE_COUNT * loaded.size(), visits[0]);
+        assertEquals(visits[0], matches[0]);
+    }
+
+    private static final IRecipeCapabilityHolder SEARCH_HOLDER = new IRecipeCapabilityHolder() {
+        @Override public boolean hasProxies() { return true; }
+        @Override public Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> getRecipeCapabilitiesProxy() {
+            return ImmutableTable.of();
+        }
+    };
+
+    // Unit tests run without the Mixin transformer. Install the actual reload output in a vanilla manager.
+    private static final class PublishedManager extends RecipeManager {
+        private final TestManager mixin;
+
+        PublishedManager(TestManager mixin) throws ReflectiveOperationException {
+            super(ICondition.IContext.EMPTY);
+            this.mixin = mixin;
+            var field = RecipeManager.class.getDeclaredField("recipes");
+            field.setAccessible(true);
+            field.set(this, mixin.recipes());
+            var names = RecipeManager.class.getDeclaredField("byName");
+            names.setAccessible(true);
+            names.set(this, mixin.byName());
+        }
+
+        @Override
+        public <C extends Container, T extends Recipe<C>> List<T> getAllRecipesFor(RecipeType<T> type) {
+            var callback = new CallbackInfoReturnable<List<T>>("getAllRecipesFor", true);
+            mixin.mbd2$getRecipeCandidates(type, callback);
+            return callback.isCancelled() ? callback.getReturnValue() : super.getAllRecipesFor(type);
+        }
+    }
+
+    @Test
+    void sharesReloadedCandidatesAndHonorsLivePriorityAndFuelChanges() throws Throwable {
+        var type = new MBDRecipeType(ResourceLocation.fromNamespaceAndPath("mbd2", "machine")).setRequireFuelForWorking(true);
+        var first = mbdRecipe(type, ResourceLocation.fromNamespaceAndPath("aaa", "z"));
+        var second = mbdRecipe(type, ResourceLocation.fromNamespaceAndPath("bbb", "a"));
+        var fuel = mbdRecipe(type, ResourceLocation.fromNamespaceAndPath("bbb", "fuel"));
+        fuel.isFuel = true;
+        fuel.priority = -1;
+        var tables = new TestManager();
+        tables.replace(List.of(second, first, fuel));
+        assertEquals(List.of(fuel, first, second), new PublishedManager(tables).getAllRecipesFor(type));
+        tables.reload();
+        var manager = new PublishedManager(tables);
+        var snapshot = manager.getAllRecipesFor(type);
+        assertSame(snapshot, manager.getAllRecipesFor(type));
+        assertEquals(List.of(fuel, first, second), snapshot);
+        assertThrows(UnsupportedOperationException.class, snapshot::clear);
+        var ids = new LinkedHashSet<>(List.of(second.id, fuel.id, first.id));
+        assertEquals(List.of(first, second), type.searchRecipesById(manager, SEARCH_HOLDER, ids));
+        second.priority = -2;
+        assertEquals(List.of(second, first), type.searchRecipe(manager, SEARCH_HOLDER));
+        second.isFuel = true;
+        assertEquals(List.of(second, fuel), type.searchFuelRecipe(manager, SEARCH_HOLDER));
+        assertEquals(List.of(first), type.searchRecipesById(manager, SEARCH_HOLDER, ids));
+
+        tables.replace(List.of(first));
+        assertEquals(List.of(first), new PublishedManager(tables).getAllRecipesFor(type));
+        assertEquals(List.of(fuel, first, second), snapshot);
+    }
+
+    @Test
+    void reloadUsesDatapackKeyWhenMbdRecipesSharePriorityAndReportedId() throws Throwable {
+        var type = new MBDRecipeType(ResourceLocation.fromNamespaceAndPath("mbd2", "machine"));
+        var first = mbdRecipe(type, SOAK_ID);
+        var second = mbdRecipe(type, SOAK_ID);
+        var alias = ResourceLocation.fromNamespaceAndPath("croparia", "soak/z_alias");
+        var tables = new TestManager();
+        tables.set("recipes", Map.of(type, Map.of(alias, second, SOAK_ID, first)));
+        tables.reload();
+        var manager = new PublishedManager(tables);
+        assertEquals(List.of(first, second), manager.getAllRecipesFor(type));
+        assertSame(second, manager.byKey(alias).orElseThrow());
+        assertEquals(List.of(first, second), type.searchRecipesById(manager, SEARCH_HOLDER,
+                new LinkedHashSet<>(List.of(alias, SOAK_ID))));
+    }
 
     @Test
     void reloadedTypeAliasesDoNotConflict() throws Throwable {

@@ -1,6 +1,7 @@
 package com.lowdragmc.mbd2.performance;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +30,23 @@ public final class StressTestSupport {
 
     public static Measurement measure(String scenario, int rounds, long operations, Runnable work) {
         return measure(scenario, MACHINE_COUNT, rounds, operations, work);
+    }
+
+    /** Measures allocations on the calling test thread, excluding timing/report generation. */
+    public static void measureSearchAllocations(String scenario, Runnable work) {
+        var bean = ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        if (bean == null || !bean.isThreadAllocatedMemorySupported()) {
+            measure(scenario, 1, MACHINE_COUNT, work);
+            return;
+        }
+        if (!bean.isThreadAllocatedMemoryEnabled()) bean.setThreadAllocatedMemoryEnabled(true);
+        long[] bytes = {0};
+        measure(scenario, 1, MACHINE_COUNT, () -> {
+            long before = bean.getCurrentThreadAllocatedBytes();
+            work.run();
+            bytes[0] = bean.getCurrentThreadAllocatedBytes() - before;
+        });
+        System.out.printf(Locale.ROOT, "%s allocated bytes/search=%.1f%n", scenario, (double) bytes[0] / MACHINE_COUNT);
     }
 
     public static Measurement measure(String scenario, int machines, int rounds, long operations, Runnable work) {

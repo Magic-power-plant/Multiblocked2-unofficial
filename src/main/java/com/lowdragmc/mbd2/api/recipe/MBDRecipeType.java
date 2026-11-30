@@ -571,7 +571,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
                 matches.add(recipe);
             }
         }
-        matches.sort(Comparator.comparingInt(r -> r.priority));
+        MBDRecipe.orderMatches(matches);
         return matches;
     }
 
@@ -596,8 +596,8 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
      * Searches non-fuel recipes after applying a cheap candidate prefilter.
      *
      * <p>The prefilter runs before capability simulation and is intended for schedulers that already know the recipe
-     * ids a logical lane may execute. It must depend only on immutable recipe metadata and thread-safe snapshots when
-     * asynchronous recipe searching is enabled.</p>
+     * ids a logical lane may execute. Machine searches run the predicate and capability simulation on the server
+     * thread.</p>
      *
      * @param recipeManager  manager containing recipes for this type
      * @param holder         machine or other capability holder used for matching
@@ -618,7 +618,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
                 matches.add(recipe);
             }
         }
-        matches.sort(Comparator.comparingInt(r -> r.priority));
+        MBDRecipe.orderMatches(matches);
         return matches;
     }
 
@@ -640,7 +640,11 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
             return Collections.emptyList();
         }
         List<MBDRecipe> matches = new ArrayList<>(candidateIds.size());
-        for (ResourceLocation candidateId : candidateIds) {
+        // Rare datapack aliases can report identical recipe IDs. Seed the stable match order with the
+        // same key order used at reload, while keeping the single assigned ID allocation-free here.
+        Iterable<ResourceLocation> ids = candidateIds.size() == 1 ? candidateIds
+                : candidateIds.stream().filter(Objects::nonNull).sorted().toList();
+        for (ResourceLocation candidateId : ids) {
             if (candidateId == null) continue;
             Recipe<?> candidate = recipeManager.byKey(candidateId).orElse(null);
             if (!(candidate instanceof MBDRecipe recipe)
@@ -652,7 +656,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
                 matches.add(recipe);
             }
         }
-        matches.sort(Comparator.comparingInt(recipe -> recipe.priority));
+        MBDRecipe.orderMatches(matches);
         return matches;
     }
 
