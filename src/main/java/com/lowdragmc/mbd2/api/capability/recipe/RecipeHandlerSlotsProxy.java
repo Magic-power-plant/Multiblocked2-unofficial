@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Decorates a recipe handler with an explicit set of accepted slot names.
@@ -33,6 +34,11 @@ public record RecipeHandlerSlotsProxy<T>(IRecipeHandler<T> proxy, Set<String> sl
     @Override
     public List<T> handleRecipeInner(IO io, MBDRecipe recipe, List<T> left, @Nullable String slotName, boolean simulate) {
         return proxy.handleRecipeInner(io, recipe, left, slotName, simulate);
+    }
+
+    @Override
+    public boolean collectInputSignatures(Consumer<Object> keys) {
+        return proxy.collectInputSignatures(keys);
     }
 
     /**

@@ -38,6 +38,11 @@ import static com.lowdragmc.lowdraglib.gui.widget.TankWidget.FLUID_SLOT_TEXTURE;
  * entity handler traits; this descriptor owns only recipe content conversion and UI integration.</p>
  */
 public class EntityRecipeCapability extends RecipeCapability<EntityIngredient> {
+    @Override
+    public double calculateAmount(List<EntityIngredient> contents) {
+        return contents.stream().mapToDouble(EntityIngredient::getCount).sum();
+    }
+
     public static final String ENTITY_TYPE = "recipe.capability.entity.ingredient.values.entity";
     public static final String TAG_TYPE = "recipe.capability.entity.ingredient.values.tag";
 

@@ -7,7 +7,8 @@ import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.block.RotationState;
 import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
-import com.lowdragmc.mbd2.api.recipe.RecipeCondition;
+import com.lowdragmc.mbd2.api.recipe.ProxyRecipeConverter;
+import com.lowdragmc.mbd2.api.recipe.RecipeConditionRegistry;
 import com.lowdragmc.mbd2.common.item.MBDGadgetsItem;
 import com.lowdragmc.mbd2.common.item.MultiblockDisassemblyToolItem;
 import com.lowdragmc.mbd2.common.item.MultiblockSelectionExportToolItem;
@@ -109,10 +110,12 @@ public class MBDRegistries {
      * handlers.
      */
     public static final MBDRegistry.String<RecipeCapability<?>> RECIPE_CAPABILITIES = new MBDRegistry.String<>(MBD2.id("recipe_capability"));
+    public static final MBDRegistry.RL<ProxyRecipeConverter> PROXY_RECIPE_CONVERTERS = new MBDRegistry.RL<>(MBD2.id("proxy_recipe_converter"));
+
     /**
-     * Registry of recipe condition classes keyed by string id. Serialized
+     * Registry of recipe condition factories keyed by string id. Serialized
      * recipes use these ids to instantiate availability checks.
      */
-    public static final MBDRegistry.String<Class<? extends RecipeCondition>> RECIPE_CONDITIONS = new MBDRegistry.String<>(MBD2.id("recipe_condition"));
+    public static final RecipeConditionRegistry RECIPE_CONDITIONS = new RecipeConditionRegistry(MBD2.id("recipe_condition"));
 
 }

@@ -30,6 +30,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Runtime trait that gives a machine fluid storage, fluid recipe handling, Forge
@@ -312,6 +313,18 @@ public class FluidTankCapabilityTrait extends SimpleCapabilityTrait implements I
          */
         protected FluidRecipeHandler() {
             super(FluidTankCapabilityTrait.this, FluidRecipeCapability.CAP);
+        }
+
+        @Override
+        public boolean collectInputSignatures(Consumer<Object> keys) {
+            if (getClass() != FluidRecipeHandler.class) return false;
+            for (var storage : storages) {
+                for (int i = 0; i < storage.getTanks(); i++) {
+                    var stack = storage.getFluidInTank(i);
+                    if (!stack.isEmpty()) keys.accept(stack.getFluid());
+                }
+            }
+            return true;
         }
 
         /**

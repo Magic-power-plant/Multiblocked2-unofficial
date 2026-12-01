@@ -7,6 +7,7 @@ import com.lowdragmc.mbd2.common.data.MBDMachineDefinitionTypes;
 import com.lowdragmc.mbd2.common.data.MBDTraitDefinitionTypes;
 import com.lowdragmc.mbd2.common.machine.definition.DefinitionValidator;
 import com.lowdragmc.mbd2.api.validation.DefinitionValidationReport;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.CompoundTag;
 import com.lowdragmc.mbd2.common.machine.definition.MBDMachineDefinition;
 import com.lowdragmc.mbd2.common.trait.TraitDefinition;
@@ -183,6 +184,12 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
         }
     }
 
+    public static class ProxyRecipeConverter extends MBDRegistryEvent {
+        public void register(ResourceLocation id, com.lowdragmc.mbd2.api.recipe.ProxyRecipeConverter converter) {
+            MBDRegistries.PROXY_RECIPE_CONVERTERS.register(id, converter);
+        }
+    }
+
     /**
      * Registration event for recipe condition implementations.
      */
@@ -195,6 +202,14 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
          */
         public void register(String id, Class<? extends com.lowdragmc.mbd2.api.recipe.RecipeCondition> condition) {
             MBDRegistries.RECIPE_CONDITIONS.register(id, condition);
+        }
+
+        public void register(String id, Supplier<? extends com.lowdragmc.mbd2.api.recipe.RecipeCondition> factory) {
+            MBDRegistries.RECIPE_CONDITIONS.register(id, factory);
+        }
+
+        public <P> void register(String id, P parameter, com.lowdragmc.mbd2.api.recipe.RecipeCondition.Factory<P> factory) {
+            MBDRegistries.RECIPE_CONDITIONS.register(id, parameter, factory);
         }
     }
 

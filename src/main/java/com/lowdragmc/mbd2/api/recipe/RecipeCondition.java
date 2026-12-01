@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib.gui.editor.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib.gui.texture.ResourceTexture;
 import com.lowdragmc.mbd2.MBD2;
+import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
@@ -23,12 +24,19 @@ import javax.annotation.Nullable;
  *
  * <p>The business goal is to let recipe types attach reusable checks such as
  * environment, machine, or resource predicates to a recipe. Implementations are
- * created through a no-argument constructor, configured from JSON/network/NBT,
+ * created through registered factories, configured from JSON/network/NBT,
  * and evaluated on the recipe logic's game thread. Instances are mutable during
  * configuration because {@link #isReverse} is deserialized into the object.</p>
  */
 @Accessors(chain = true)
 public abstract class RecipeCondition implements IConfigurable {
+
+    @FunctionalInterface
+    public interface Factory<P> {
+        RecipeCondition create(P parameter);
+    }
+
+    @Nullable String registrationId;
 
     /**
      * Creates a condition instance from its registered implementation class.
@@ -44,9 +52,9 @@ public abstract class RecipeCondition implements IConfigurable {
     public static RecipeCondition create(Class<? extends RecipeCondition> clazz) {
         if (clazz == null) return null;
         try {
-            return clazz.newInstance();
-        } catch (Exception ignored) {
-            MBD2.LOGGER.error("condition {} has no NonArgsConstructor", clazz);
+            return clazz.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException e) {
+            MBD2.LOGGER.error("Failed to construct recipe condition {}", clazz.getName(), e);
             return null;
         }
     }
@@ -116,14 +124,17 @@ public abstract class RecipeCondition implements IConfigurable {
     /**
      * Creates a configured copy of this condition.
      *
-     * <p>Preconditions: the concrete class must be creatable by
-     * {@link #create(Class)}. Side effects: serializes this instance and
+     * <p>Preconditions: the registered factory or legacy constructor must create a fresh instance. Side effects: serializes this instance and
      * deserializes the data into the new instance.</p>
      *
      * @return copied condition with the same serialized configuration
      */
     public RecipeCondition copy() {
-        return create(getClass()).deserialize(serialize());
+        var registry = MBDRegistries.RECIPE_CONDITIONS;
+        var id = registry.idFor(this);
+        var copy = id == null ? create(getClass()) : registry.create(id);
+        if (copy == null) throw new IllegalStateException("Cannot copy recipe condition " + getClass().getName());
+        return copy.deserialize(serialize());
     }
 
     /**

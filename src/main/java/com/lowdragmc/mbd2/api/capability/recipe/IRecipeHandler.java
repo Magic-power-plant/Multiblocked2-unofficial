@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.function.Consumer;
 
 /**
  * Handles one recipe capability for matching and committing recipe IO.
@@ -43,6 +44,11 @@ public interface IRecipeHandler<K> {
      * when all content is satisfied. Returning {@code null} is the success marker
      */
     List<K> handleRecipeInner(IO io, MBDRecipe recipe, List<K> left, @Nullable String slotName, boolean simulate);
+
+    /** Emits a superset of the material keys available to input simulation. False means unknown. */
+    default boolean collectInputSignatures(Consumer<Object> keys) {
+        return false;
+    }
 
     /**
      * Returns slot names handled by this proxy.

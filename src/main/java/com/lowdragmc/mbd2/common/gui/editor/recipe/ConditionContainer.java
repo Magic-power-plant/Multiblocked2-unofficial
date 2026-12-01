@@ -104,8 +104,8 @@ public class ConditionContainer extends WidgetGroup {
         if (container.isMouseOverElement(mouseX, mouseY) && button == 1 && Editor.INSTANCE != null) {
             var menu = TreeBuilder.Menu.start()
                     .branch(Icons.ADD_FILE, "editor.machine.recipe_type.add_condition", m -> {
-                        for (var clazz : MBDRegistries.RECIPE_CONDITIONS.values()) {
-                            var condition = RecipeCondition.create(clazz);
+                        for (var id : MBDRegistries.RECIPE_CONDITIONS.keys()) {
+                            var condition = MBDRegistries.RECIPE_CONDITIONS.create(id);
                             if (condition != null) {
                                 m.leaf(condition.getIcon(), condition.getTranslationKey(), () -> {
                                     conditions.add(condition);

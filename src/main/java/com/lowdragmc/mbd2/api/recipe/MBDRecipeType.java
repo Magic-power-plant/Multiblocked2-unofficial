@@ -32,8 +32,6 @@ import dev.latvian.mods.rhino.util.HideFromJS;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
-import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.recipes.FinishedRecipe;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
@@ -41,7 +39,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.crafting.SmeltingRecipe;
 import net.minecraft.world.level.ItemLike;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -614,7 +611,11 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         if (!holder.hasProxies()) return Collections.emptyList();
         Objects.requireNonNull(candidateFilter, "candidateFilter");
         List<MBDRecipe> matches = new ArrayList<>();
-        for (MBDRecipe recipe : recipeManager.getAllRecipesFor(this)) {
+        var recipes = recipeManager.getAllRecipesFor(this);
+        var excluded = RecipeInputIndex.exclusions(recipes, holder);
+        int position = 0;
+        for (MBDRecipe recipe : recipes) {
+            if (excluded != null && excluded.get(position++)) continue;
             if (!recipe.isFuel
                     && candidateFilter.test(recipe)
                     && recipe.matchRecipe(holder).isSuccess()
@@ -804,41 +805,10 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         if (traversal < 1) {
             throw new IllegalArgumentException("Proxy recipe traversal must be at least 1");
         }
-        MBDRecipe result = null;
-        if (recipe instanceof MBDRecipe mbdRecipe) {
-            if (mbdRecipe.recipeType == this || recipe.getType() == this) {
-                return null;
-            }
-            var copied = mbdRecipe.copy(getProxyRecipeId(id));
-            copied.recipeType = this;
-            result = copied;
-        } else {
-            var newID = getProxyRecipeId(id);
-            var builder = recipeBuilder(newID).recipeType(this);
-            try {
-                for (var ingredient : recipe.getIngredients()) {
-                    if (ingredient.isEmpty()) continue;
-                    builder.inputItems(ingredient);
-                }
-            } catch (RuntimeException e) {
-                MBD2.LOGGER.warn("Failed to transfer item inputs while adapting proxy recipe {}", id, e);
-            }
-            try {
-                var resultItem = recipe.getResultItem(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
-                if (!resultItem.isEmpty()) {
-                    builder.outputItems(resultItem);
-                }
-            } catch (RuntimeException e) {
-                MBD2.LOGGER.warn("Failed to transfer item outputs while adapting proxy recipe {}", id, e);
-            }
-            if (hasRecipeContent(builder.input) || hasRecipeContent(builder.output)) {
-                if (recipe instanceof SmeltingRecipe smeltingRecipe) {
-                    builder.duration(smeltingRecipe.getCookingTime());
-                }
-                builder.isXEIHidden(!isProxyRecipeXEIVisible);
-                result = builder.buildRawRecipe();
-            }
+        if (recipe instanceof MBDRecipe mbd && (mbd.recipeType == this || recipe.getType() == this)) {
+            return null;
         }
+        MBDRecipe result = ProxyRecipeConverter.convertRegistered(this, recipeType, id, recipe, traversal);
         var proxyTypeId = ForgeRegistries.RECIPE_TYPES.getKey(recipeType);
         if (proxyTypeId != null) {
             var event = new TransferProxyRecipeEvent(this, proxyTypeId, recipeType, id, recipe, traversal, result);
@@ -851,7 +821,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         return result;
     }
 
-    private ResourceLocation getProxyRecipeId(ResourceLocation id) {
+    public ResourceLocation getProxyRecipeId(ResourceLocation id) {
         return new ResourceLocation(registryName.getNamespace(), registryName.getPath() + "/" + id.getPath());
     }
 
@@ -1100,10 +1070,6 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
             result = 31 * result + traversal;
             return result;
         }
-    }
-
-    private static boolean hasRecipeContent(Map<RecipeCapability<?>, List<Content>> contents) {
-        return contents.values().stream().anyMatch(content -> content != null && !content.isEmpty());
     }
 
     /**

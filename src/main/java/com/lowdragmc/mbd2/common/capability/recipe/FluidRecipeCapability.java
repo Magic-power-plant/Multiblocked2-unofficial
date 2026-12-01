@@ -310,4 +310,16 @@ public class FluidRecipeCapability extends RecipeCapability<FluidIngredient> {
         }
         return result;
     }
+    @Override
+    public Object inputSignature(Object content) {
+        if (!(content instanceof FluidIngredient input)) return null;
+        if (input.getClass() != FluidIngredient.class || input.values.length != 1 || input.getAmount() <= 0) return null;
+        return input.values[0] instanceof FluidIngredient.FluidValue value && value.getClass() == FluidIngredient.FluidValue.class
+                ? value.getFluid() : null;
+    }
+
+    @Override
+    public double calculateAmount(List<FluidIngredient> contents) {
+        return contents.stream().mapToDouble(FluidIngredient::getAmount).sum();
+    }
 }

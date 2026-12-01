@@ -74,7 +74,7 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
         ListTag conditions = new ListTag();
         for (RecipeCondition condition : recipeConditions) {
             CompoundTag conditionTag = new CompoundTag();
-            conditionTag.putString("type", MBDRegistries.RECIPE_CONDITIONS.getKey(condition.getClass()));
+            conditionTag.putString("type", MBDRegistries.RECIPE_CONDITIONS.idFor(condition));
             conditionTag.put("data", condition.toNBT());
             conditions.add(conditionTag);
         }
@@ -89,7 +89,7 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
         ListTag conditions = tag.getList("recipeConditions", Tag.TAG_COMPOUND);
         for (int i = 0; i < conditions.size(); i++) {
             CompoundTag conditionTag = conditions.getCompound(i);
-            var condition = RecipeCondition.create(MBDRegistries.RECIPE_CONDITIONS.get(conditionTag.getString("type")));
+            var condition = MBDRegistries.RECIPE_CONDITIONS.create(conditionTag.getString("type"));
             if (condition != null) {
                 condition.fromNBT(conditionTag.getCompound("data"));
                 recipeConditions.add(condition);
@@ -102,9 +102,9 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
         IConfigurable.super.buildConfigurator(father);
         var conditions = new ArrayConfiguratorGroup<>("config.recipe.recipe_conditions", false,
                 () -> recipeConditions, (getter, setter) -> new ConfiguratorSelectorConfigurator<>("config.recipe.recipe_condition.type", false,
-                () -> getter.get().getType(), type -> {
+                () -> MBDRegistries.RECIPE_CONDITIONS.idFor(getter.get()), type -> {
             var current = getter.get();
-            var condition = RecipeCondition.create(MBDRegistries.RECIPE_CONDITIONS.get(type));
+            var condition = MBDRegistries.RECIPE_CONDITIONS.create(type);
             if (condition != null) {
                 recipeConditions.set(recipeConditions.indexOf(current), condition);
             }
@@ -114,7 +114,7 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
             current.buildConfigurator(container);
         }), true);
         conditions.setTips("config.recipe.recipe_conditions.tooltip");
-        conditions.setAddDefault(() -> RecipeCondition.create(MBDRegistries.RECIPE_CONDITIONS.get("rain")));
+        conditions.setAddDefault(() -> MBDRegistries.RECIPE_CONDITIONS.create("rain"));
         conditions.setOnAdd(recipeConditions::add);
         conditions.setOnRemove(recipeConditions::remove);
         conditions.setOnUpdate(list -> {

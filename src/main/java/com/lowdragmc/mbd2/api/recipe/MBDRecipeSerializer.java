@@ -91,12 +91,9 @@ public class MBDRecipeSerializer implements RecipeSerializer<MBDRecipe> {
         for (JsonElement jsonElement : conditionsJson) {
             if (jsonElement instanceof JsonObject jsonObject) {
                 var conditionKey = GsonHelper.getAsString(jsonObject, "type", "");
-                var clazz = MBDRegistries.RECIPE_CONDITIONS.get(conditionKey);
-                if (clazz != null) {
-                    RecipeCondition condition = RecipeCondition.create(clazz);
-                    if (condition != null) {
-                        conditions.add(condition.deserialize(GsonHelper.getAsJsonObject(jsonObject, "data", new JsonObject())));
-                    }
+                var condition = MBDRegistries.RECIPE_CONDITIONS.create(conditionKey);
+                if (condition != null) {
+                    conditions.add(condition.deserialize(GsonHelper.getAsJsonObject(jsonObject, "data", new JsonObject())));
                 }
             }
         }
@@ -152,7 +149,7 @@ public class MBDRecipeSerializer implements RecipeSerializer<MBDRecipe> {
             JsonArray array = new JsonArray();
             for (RecipeCondition condition : recipe.conditions) {
                 JsonObject cond = new JsonObject();
-                cond.addProperty("type", MBDRegistries.RECIPE_CONDITIONS.getKey(condition.getClass()));
+                cond.addProperty("type", MBDRegistries.RECIPE_CONDITIONS.idFor(condition));
                 cond.add("data", condition.serialize());
                 array.add(cond);
             }
@@ -209,15 +206,16 @@ public class MBDRecipeSerializer implements RecipeSerializer<MBDRecipe> {
     /**
      * Reads one recipe condition from a network buffer.
      *
-     * <p>Preconditions: the condition type must be registered and expose a
-     * no-argument constructor. Side effects: advances the buffer read index and
+     * <p>Preconditions: the condition type must be registered with a factory. Side effects: advances the buffer read index and
      * mutates the newly created condition during deserialization.</p>
      *
      * @param buf source buffer
      * @return decoded condition
      */
     public static RecipeCondition conditionReader(FriendlyByteBuf buf) {
-        RecipeCondition condition = RecipeCondition.create(MBDRegistries.RECIPE_CONDITIONS.get(buf.readUtf()));
+        String id = buf.readUtf();
+        RecipeCondition condition = MBDRegistries.RECIPE_CONDITIONS.create(id);
+        if (condition == null) throw new IllegalArgumentException("Unknown recipe condition " + id);
         return condition.fromNetwork(buf);
     }
 
@@ -228,7 +226,7 @@ public class MBDRecipeSerializer implements RecipeSerializer<MBDRecipe> {
      * @param condition configured condition to encode
      */
     public static void conditionWriter(FriendlyByteBuf buf, RecipeCondition condition) {
-        buf.writeUtf(MBDRegistries.RECIPE_CONDITIONS.getKey(condition.getClass()));
+        buf.writeUtf(MBDRegistries.RECIPE_CONDITIONS.idFor(condition));
         condition.toNetwork(buf);
     }
 
@@ -339,7 +337,7 @@ public class MBDRecipeSerializer implements RecipeSerializer<MBDRecipe> {
         List<RecipeCondition> conditions = new ArrayList<>();
         for (var tag : nbt.getList("recipeConditions", Tag.TAG_COMPOUND)) {
             CompoundTag conditionTag = (CompoundTag) tag;
-            RecipeCondition condition = RecipeCondition.create(MBDRegistries.RECIPE_CONDITIONS.get(conditionTag.getString("type")));
+            RecipeCondition condition = MBDRegistries.RECIPE_CONDITIONS.create(conditionTag.getString("type"));
             if (condition != null) {
                 conditions.add(condition.fromNBT(conditionTag.getCompound("data")));
             }
@@ -389,7 +387,7 @@ public class MBDRecipeSerializer implements RecipeSerializer<MBDRecipe> {
         ListTag conditions = new ListTag();
         for (RecipeCondition condition : recipe.conditions) {
             CompoundTag conditionTag = new CompoundTag();
-            conditionTag.putString("type", MBDRegistries.RECIPE_CONDITIONS.getKey(condition.getClass()));
+            conditionTag.putString("type", MBDRegistries.RECIPE_CONDITIONS.idFor(condition));
             conditionTag.put("data", condition.toNBT());
             conditions.add(conditionTag);
         }

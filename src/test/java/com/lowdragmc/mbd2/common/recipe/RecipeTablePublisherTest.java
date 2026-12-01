@@ -9,6 +9,8 @@ import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.recipe.TestRecipes;
+import com.lowdragmc.mbd2.api.recipe.content.Content;
+import com.lowdragmc.mbd2.common.capability.recipe.ForgeEnergyRecipeCapability;
 import com.lowdragmc.mbd2.performance.StressTestSupport;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -35,6 +37,45 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeTablePublisherTest {
     private static final ResourceLocation SOAK_ID = ResourceLocation.fromNamespaceAndPath("croparia", "soak/sculk_sensor");
+
+    @Test
+    void indexedSearchUsesLiveSignaturesAndRechecksEditedRecipes() {
+        var cap = new ForgeEnergyRecipeCapability() {
+            @Override public Object inputSignature(Object value) { return value; }
+        };
+        var type = new MBDRecipeType(ResourceLocation.fromNamespaceAndPath("mbd2", "index_test"));
+        var first = mbdRecipe(type, ResourceLocation.fromNamespaceAndPath("mbd2", "first"));
+        var second = mbdRecipe(type, ResourceLocation.fromNamespaceAndPath("mbd2", "second"));
+        first.inputs.put(cap, List.of(new Content(1, false, 1, 0)));
+        second.inputs.put(cap, List.of(new Content(2, true, 1, 0)));
+        var manager = new PublishedManager(RecipeTablePublisher.replace(List.of(first, second)));
+        int[] available = {1};
+        boolean[] known = {true};
+        var simulations = new ArrayList<Integer>();
+        IRecipeHandler<Integer> handler = new IRecipeHandler<>() {
+            public RecipeCapability<Integer> getRecipeCapability() { return cap; }
+            public boolean collectInputSignatures(java.util.function.Consumer<Object> keys) {
+                keys.accept(available[0]);
+                return known[0];
+            }
+            public List<Integer> handleRecipeInner(IO io, MBDRecipe recipe, List<Integer> left, String slot, boolean simulate) {
+                simulations.add(left.get(0));
+                return left.get(0) == available[0] ? null : left;
+            }
+        };
+        IRecipeCapabilityHolder holder = () -> ImmutableTable.of(IO.BOTH, cap, List.of(handler));
+        assertEquals(List.of(first), type.searchRecipe(manager, holder));
+        assertEquals(List.of(1), simulations);
+        available[0] = 2;
+        assertEquals(List.of(second), type.searchRecipe(manager, holder));
+        first.inputs.get(cap).get(0).content = 2;
+        assertEquals(List.of(first, second), type.searchRecipe(manager, holder));
+        known[0] = false;
+        available[0] = 1;
+        simulations.clear();
+        assertEquals(List.of(), type.searchRecipe(manager, holder));
+        assertEquals(List.of(2, 2), simulations);
+    }
 
     @Test
     @Tag("performance")

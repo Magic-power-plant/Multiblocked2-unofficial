@@ -496,12 +496,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * available
      */
     public ActionResult matchRecipe(IRecipeCapabilityHolder holder) {
-        if (!holder.hasProxies()) return ActionResult.FAIL_NO_REASON;
-        var result = matchRecipe(false, IO.IN, holder, inputs, false);
-        if (!result.isSuccess()) return result;
-        result = matchRecipe(false, IO.OUT, holder, outputs, false);
-        if (!result.isSuccess()) return result;
-        return ActionResult.SUCCESS;
+        return matchSides(holder, false, false);
     }
 
     /**
@@ -514,14 +509,14 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @return success when every per-tick input/output can be handled
      */
     public ActionResult matchTickRecipe(IRecipeCapabilityHolder holder) {
-        if (hasTick()) {
-            if (!holder.hasProxies()) return ActionResult.FAIL_NO_REASON;
-            var result = matchRecipe(true, IO.IN, holder, inputs, false);
-            if (!result.isSuccess()) return result;
-            result = matchRecipe(true, IO.OUT, holder, outputs, false);
-            if (!result.isSuccess()) return result;
-        }
-        return ActionResult.SUCCESS;
+        return matchSides(holder, true, false);
+    }
+
+    private ActionResult matchSides(IRecipeCapabilityHolder holder, boolean perTick, boolean estimate) {
+        if (perTick && !hasTick()) return ActionResult.SUCCESS;
+        if (!holder.hasProxies()) return ActionResult.FAIL_NO_REASON;
+        var result = matchRecipe(perTick, IO.IN, holder, inputs, estimate);
+        return result.isSuccess() ? matchRecipe(perTick, IO.OUT, holder, outputs, estimate) : result;
     }
 
     /**
@@ -538,8 +533,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @param io                     side being matched
      * @param holder                 capability holder supplying handlers
      * @param contents               capability content map for the selected side
-     * @param calculateExpectingRate reserved flag for future failure-rate
-     *                               calculation; currently does not change the result
+     * @param calculateExpectingRate whether to estimate the satisfied fraction of a failed request
      * @return success when all matching content can be handled
      */
     public ActionResult matchRecipe(boolean perTick, IO io, IRecipeCapabilityHolder holder, Map<RecipeCapability<?>, List<Content>> contents, boolean calculateExpectingRate) {
@@ -547,10 +541,9 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
         if (io == IO.IN) {
             ActionResult result = ActionResult.FAIL_NO_REASON;
             for (var recipeGroupContext : getInputRecipeGroupContexts(capabilityProxies, contents)) {
-                result = matchRecipe(perTick, io, capabilityProxies, contents, calculateExpectingRate, recipeGroupContext);
-                if (result.isSuccess()) {
-                    return result;
-                }
+                var group = matchRecipe(perTick, io, capabilityProxies, contents, calculateExpectingRate, recipeGroupContext);
+                if (group.isSuccess()) return group;
+                if (!calculateExpectingRate || group.expectingRate() >= result.expectingRate()) result = group;
             }
             return result;
         }
@@ -587,24 +580,18 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
                 content = Collections.unmodifiableList(content);
             }
 
+            double requested = calculateExpectingRate ? amount(capability, content, contentSlot) : 0;
             var searchSlots = new HashMap<>(contentSlot);
             var result = handlerContentsInternal(io, io, capabilityProxies, capability, used, content, contentSlot, content, searchSlots, true, recipeGroupContext);
             if (result.getA() == null && result.getB().isEmpty()) continue;
             result = handlerContentsInternal(IO.BOTH, io, capabilityProxies, capability, used, result.getA(), result.getB(), content, searchSlots, true, recipeGroupContext);
 
             if (result.getA() != null || !result.getB().isEmpty()) {
-                var expectingRate = 0f;
-                // TODO calculateExpectingRate
-//                if (calculateExpectingRate) {
-//                    if (result.getA() != null) {
-//                        expectingRate = Math.max(capability.calculateAmount(result.getA()), expectingRate);
-//                    }
-//                    if (!result.getB().isEmpty()) {
-//                        for (var c : result.getB().values()) {
-//                            expectingRate = Math.max(capability.calculateAmount(c), expectingRate);
-//                        }
-//                    }
-//                }
+                float expectingRate = 0;
+                if (requested > 0 && Double.isFinite(requested)) {
+                    double missing = amount(capability, result.getA(), result.getB());
+                    if (missing >= 0 && missing <= requested) expectingRate = (float) ((requested - missing) / requested);
+                }
                 if (io == IO.NONE || io == IO.BOTH) return ActionResult.FAIL_NO_REASON;
                 var finalResult = result;
                 return ActionResult.fail(() -> {
@@ -630,6 +617,12 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
             }
         }
         return ActionResult.SUCCESS;
+    }
+
+    private static double amount(RecipeCapability capability, @Nullable List unnamed, Map<String, List> slots) {
+        double total = unnamed == null ? 0 : capability.calculateAmount(unnamed);
+        for (var named : slots.values()) total += capability.calculateAmount(named);
+        return total;
     }
 
     /**
@@ -1098,8 +1091,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @param isSuccess     {@code true} when the action passed
      * @param reason        optional lazy failure message; {@code null} means no display
      *                      reason is available
-     * @param expectingRate optional multiplier estimate for missing resources;
-     *                      {@code 0} when not calculated
+     * @param expectingRate estimated satisfied fraction of the first failing capability; zero when unknown or wholly missing
      */
     public static record ActionResult(boolean isSuccess, @Nullable Supplier<Component> reason, float expectingRate) {
 
@@ -1162,8 +1154,38 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
         if (recipe.hasOnlyNonScalingInputsForAutomaticParallel()) {
             return Pair.of(recipe.deepCopied(recipe.id), 1);
         }
-        var parallel = tryParallel(recipeCapabilityHolder, recipe, 1, maxParallel, modifyDuration);
-        return parallel == null ? Pair.of(recipe.deepCopied(recipe.id), 1) : parallel;
+        int low = 1, high = maxParallel, probe = maxParallel;
+        MBDRecipe best = null;
+        int bestCount = 1;
+        boolean verifyingEstimate = false;
+        while (low <= high) {
+            boolean estimate = probe == maxParallel;
+            var scaled = recipe.canScale(probe, modifyDuration) ? recipe.copy(ContentModifier.multiplier(probe), modifyDuration) : null;
+            var result = scaled == null ? ActionResult.FAIL_NO_REASON : scaled.matchParallel(recipeCapabilityHolder, estimate);
+            if (result.isSuccess()) {
+                best = scaled;
+                bestCount = probe;
+                if (probe == high) break;
+                low = probe + 1;
+                if (verifyingEstimate) {
+                    // A failure at the next integer certifies this estimate under the same monotonicity
+                    // assumption as binary search. If it succeeds, the entire higher interval remains open.
+                    probe = low;
+                    verifyingEstimate = false;
+                    continue;
+                }
+            } else {
+                high = probe - 1;
+                if (estimate && high >= low && result.expectingRate() > 0) {
+                    probe = Math.max(low, Math.min(high, (int) (probe * (double) Math.nextUp(result.expectingRate()))));
+                    verifyingEstimate = true;
+                    continue;
+                }
+            }
+            verifyingEstimate = false;
+            probe = low + (high - low) / 2;
+        }
+        return Pair.of(best == null ? recipe.deepCopied(recipe.id) : best, bestCount);
     }
 
     private boolean hasOnlyNonScalingInputsForAutomaticParallel() {
@@ -1179,25 +1201,38 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
         return hasNonScalingInput;
     }
 
-    @Nullable
-    private static Pair<MBDRecipe, Integer> tryParallel(IRecipeCapabilityHolder recipeCapabilityHolder, MBDRecipe original, int min, int max, boolean modifyDuration) {
-        if (min > max) return null;
-
-        int mid = min + (max - min) / 2;
-
-        var copied = original.copy(ContentModifier.multiplier(mid), modifyDuration);
-        if (!copied.matchRecipe(recipeCapabilityHolder).isSuccess() || !copied.matchTickRecipe(recipeCapabilityHolder).isSuccess()) {
-            // tried too many
-            return tryParallel(recipeCapabilityHolder, original, min, mid - 1, modifyDuration);
-        } else {
-            // at max parallels
-            if (mid == max) {
-                return Pair.of(copied, mid);
-            }
-            // matches, but try to do more
-            var tryMore = tryParallel(recipeCapabilityHolder, original, mid + 1, max, modifyDuration);
-            return tryMore != null ? tryMore : Pair.of(copied, mid);
+    private ActionResult matchParallel(IRecipeCapabilityHolder holder, boolean estimate) {
+        if (!estimate || getClass() != MBDRecipe.class) {
+            var normal = matchRecipe(holder);
+            return normal.isSuccess() ? matchTickRecipe(holder) : normal;
         }
+        var normal = matchSides(holder, false, true);
+        return normal.isSuccess() ? matchSides(holder, true, true) : normal;
     }
 
+    private boolean canScale(int count, boolean modifyDuration) {
+        long ticks = (long) duration * count;
+        if (modifyDuration && (ticks > Integer.MAX_VALUE || ticks < Integer.MIN_VALUE)) return false;
+        return canScale(inputs, count, true) && canScale(outputs, count, false);
+    }
+
+    private boolean canScale(Map<RecipeCapability<?>, List<Content>> contents, int count, boolean input) {
+        for (var entry : contents.entrySet()) {
+            var cap = entry.getKey();
+            if (!cap.supportsOutputRange()) continue;
+            for (var content : entry.getValue()) {
+                if (content.chance == 0 && !(input && isForceParallelCatalyst)) continue;
+                if (!cap.supportsOutputMultiplier(content.content, 1)) continue;
+                if (!cap.supportsOutputMultiplier(content.content, count)) return false;
+                if (!input && content.hasOutputRange() && content.maxOutput > 1
+                        && cap.supportsOutputMultiplier(content.content, content.maxOutput)) {
+                    // Validate the configured output peak on the scaled payload, even when the product of
+                    // the two multipliers would itself overflow long (a zero base is still representable).
+                    var scaled = cap.copyContent(content.content, ContentModifier.multiplier(count));
+                    if (!cap.supportsOutputMultiplier(scaled, content.maxOutput)) return false;
+                }
+            }
+        }
+        return true;
+    }
 }

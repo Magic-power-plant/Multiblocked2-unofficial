@@ -368,4 +368,24 @@ public class ItemRecipeCapability extends RecipeCapability<Ingredient> {
         return result;
     }
 
+    @Override
+    public Object inputSignature(Object content) {
+        if (!(content instanceof Ingredient input)) return null;
+        if (input instanceof SizedIngredient && input.getClass() != SizedIngredient.class) return null;
+        var inner = input instanceof SizedIngredient sized ? sized.getInner() : input;
+        if (inner.getClass() != Ingredient.class && !(inner instanceof StrictNBTIngredient)) return null;
+        var stacks = input.getItems();
+        return stacks.length == 1 && !stacks[0].isEmpty() ? stacks[0].getItem() : null;
+    }
+
+    @Override
+    public double calculateAmount(List<Ingredient> contents) {
+        double total = 0;
+        for (var ingredient : contents) {
+            var stacks = ingredient.getItems();
+            if (stacks.length != 1) return Double.NaN;
+            total += stacks[0].getCount();
+        }
+        return total;
+    }
 }

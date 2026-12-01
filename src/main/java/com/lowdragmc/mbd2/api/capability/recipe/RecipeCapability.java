@@ -307,20 +307,19 @@ public abstract class RecipeCapability<T> {
      */
     public abstract Component getLeftErrorInfo(List<T> left);
 
-    //TODO
-
-    /**
-     * Calculates a numeric amount represented by unsatisfied content.
-     *
-     * <p>Business goal: support diagnostics or progress displays for capabilities
-     * that can summarize remaining content. The default returns {@code 1} as a
-     * neutral placeholder.</p>
-     *
-     * @param left remaining unsatisfied content
-     * @return capability-defined amount; default is {@code 1}
-     */
-    public double calculateAmount(List<T> left) {
-        return 1;
+    /** A required material key for this input, or null if alternatives or custom predicates preclude one. */
+    @javax.annotation.Nullable
+    public Object inputSignature(Object content) {
+        return null;
     }
 
+    /** Total quantity in a request or remainder. NaN indicates that this capability has no additive measure. */
+    public double calculateAmount(List<T> contents) {
+        double amount = 0;
+        for (T value : contents) {
+            if (!(value instanceof Number number) || !(number.doubleValue() >= 0)) return Double.NaN;
+            amount += number.doubleValue();
+        }
+        return amount;
+    }
 }

@@ -31,6 +31,7 @@ import net.minecraftforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * Runtime trait that gives a machine item storage, item recipe handlers, Forge
@@ -334,6 +335,17 @@ public class ItemSlotCapabilityTrait extends SimpleCapabilityTrait implements IA
          */
         protected ItemRecipeHandler() {
             super(ItemSlotCapabilityTrait.this, ItemRecipeCapability.CAP);
+        }
+
+        @Override
+        public boolean collectInputSignatures(Consumer<Object> keys) {
+            // An addon subclass may source items outside this inventory.
+            if (getClass() != ItemRecipeHandler.class) return false;
+            for (int i = 0; i < storage.getSlots(); i++) {
+                var stack = storage.getStackInSlot(i);
+                if (!stack.isEmpty()) keys.accept(stack.getItem());
+            }
+            return true;
         }
 
         /**

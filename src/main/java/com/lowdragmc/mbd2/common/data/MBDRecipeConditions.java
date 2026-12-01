@@ -26,7 +26,7 @@ public final class MBDRecipeConditions {
     }
 
     /**
-     * Registers all recipe condition implementation classes.
+     * Registers all recipe condition factories.
      *
      * <p>Side effects: mutates {@link MBDRegistries#RECIPE_CONDITIONS}, conditionally registers Create, Mekanism, and
      * PneumaticCraft conditions when those integrations are loaded, posts {@link MBDRegistryEvent.RecipeCondition}, and
@@ -35,30 +35,30 @@ public final class MBDRecipeConditions {
      */
     public static void init() {
         MBDRegistries.RECIPE_CONDITIONS.unfreeze();
-        MBDRegistries.RECIPE_CONDITIONS.register(BiomeCondition.INSTANCE.getType(), BiomeCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(DimensionCondition.INSTANCE.getType(), DimensionCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(PositionYCondition.INSTANCE.getType(), PositionYCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(RainingCondition.INSTANCE.getType(), RainingCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(ThunderCondition.INSTANCE.getType(), ThunderCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(MachineLevelCondition.INSTANCE.getType(), MachineLevelCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(MachineNBTCondition.INSTANCE.getType(), MachineNBTCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(BlockCondition.INSTANCE.getType(), BlockCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(DayTimeCondition.INSTANCE.getType(), DayTimeCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(LightCondition.INSTANCE.getType(), LightCondition.class);
-        MBDRegistries.RECIPE_CONDITIONS.register(RedstoneSignalCondition.INSTANCE.getType(), RedstoneSignalCondition.class);
+        MBDRegistries.RECIPE_CONDITIONS.register(BiomeCondition.INSTANCE.getType(), BiomeCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(DimensionCondition.INSTANCE.getType(), DimensionCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(PositionYCondition.INSTANCE.getType(), PositionYCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(RainingCondition.INSTANCE.getType(), RainingCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(ThunderCondition.INSTANCE.getType(), ThunderCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(MachineLevelCondition.INSTANCE.getType(), MachineLevelCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(MachineNBTCondition.INSTANCE.getType(), MachineNBTCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(BlockCondition.INSTANCE.getType(), BlockCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(DayTimeCondition.INSTANCE.getType(), DayTimeCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(LightCondition.INSTANCE.getType(), LightCondition::new);
+        MBDRegistries.RECIPE_CONDITIONS.register(RedstoneSignalCondition.INSTANCE.getType(), RedstoneSignalCondition::new);
         if (MBD2.isCreateLoaded()) {
-            MBDRegistries.RECIPE_CONDITIONS.register(CreateRotationCondition.INSTANCE.getType(), CreateRotationCondition.class);
+            MBDRegistries.RECIPE_CONDITIONS.register(CreateRotationCondition.INSTANCE.getType(), CreateRotationCondition::new);
         } else {
             OptionalRecipeReferences.CONDITION.unavailable("create", "create_rotation");
         }
         if (MBD2.isMekanismLoaded()) {
-            MBDRegistries.RECIPE_CONDITIONS.register(MEKTemperatureCondition.INSTANCE.getType(), MEKTemperatureCondition.class);
+            MBDRegistries.RECIPE_CONDITIONS.register(MEKTemperatureCondition.INSTANCE.getType(), MEKTemperatureCondition::new);
         } else {
             OptionalRecipeReferences.CONDITION.unavailable("mekanism", "mekanism_heat");
         }
         if (MBD2.isPneumaticCraftLoaded()) {
-            MBDRegistries.RECIPE_CONDITIONS.register(PNCTemperatureCondition.INSTANCE.getType(), PNCTemperatureCondition.class);
-            MBDRegistries.RECIPE_CONDITIONS.register(PNCPressureCondition.INSTANCE.getType(), PNCPressureCondition.class);
+            MBDRegistries.RECIPE_CONDITIONS.register(PNCTemperatureCondition.INSTANCE.getType(), PNCTemperatureCondition::new);
+            MBDRegistries.RECIPE_CONDITIONS.register(PNCPressureCondition.INSTANCE.getType(), PNCPressureCondition::new);
         } else {
             OptionalRecipeReferences.CONDITION.unavailable("pneumaticcraft", "pneumatic_temperature", "pneumatic_pressure");
         }

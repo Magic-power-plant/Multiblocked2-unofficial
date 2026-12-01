@@ -206,6 +206,9 @@ public class CommonProxy {
     @SubscribeEvent
     public void constructMod(FMLConstructModEvent e) {
         e.enqueueWork(() -> {
+            MBDRegistries.PROXY_RECIPE_CONVERTERS.unfreeze();
+            ModLoader.get().postEvent(new MBDRegistryEvent.ProxyRecipeConverter());
+            MBDRegistries.PROXY_RECIPE_CONVERTERS.freeze();
             MBDRecipeConditions.init();
             MBDRecipeCapabilities.init();
             MBDMachineDefinitionTypes.init();

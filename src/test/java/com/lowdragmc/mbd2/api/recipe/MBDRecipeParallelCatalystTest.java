@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -32,6 +33,52 @@ class MBDRecipeParallelCatalystTest {
 
     private static final ResourceLocation RECIPE_ID = ResourceLocation.fromNamespaceAndPath("mbd2", "test/parallel_catalyst");
     private static final IntegerCapability CAPABILITY = new IntegerCapability();
+
+    @Test
+    void partialTickOutputPredictsCapacityAndVerifiesTheNextCount() {
+        var builder = TestRecipes.builder(RECIPE_ID);
+        builder.output.put(CAPABILITY, List.of(new Content(2, true, 1, 0)));
+        var probes = new ArrayList<Integer>();
+        IRecipeHandler<Integer> output = new IRecipeHandler<>() {
+            public RecipeCapability<Integer> getRecipeCapability() { return CAPABILITY; }
+            public List<Integer> handleRecipeInner(IO io, MBDRecipe recipe, List<Integer> left, String slot, boolean simulate) {
+                assertTrue(simulate);
+                int amount = left.get(0);
+                probes.add(amount);
+                return amount > 120 ? List.of(amount - 120) : null;
+            }
+        };
+        Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> handlers = HashBasedTable.create();
+        handlers.put(IO.OUT, CAPABILITY, List.of(output));
+        var result = MBDRecipe.accurateParallel(() -> handlers, builder.buildRawRecipe(), 1024, false);
+        assertEquals(60, result.getSecond());
+        assertEquals(List.of(2048, 120, 122), probes);
+    }
+
+    @Test
+    void scaledIntegersCannotWrapIntoRunnableRecipes() {
+        var builder = TestRecipes.builder(RECIPE_ID);
+        builder.input.put(CAPABILITY, List.of(new Content(1_000_000_000, false, 1, 0)));
+        var result = MBDRecipe.accurateParallel(holderWithCapacity(Integer.MAX_VALUE), builder.buildRawRecipe(), Integer.MAX_VALUE, false);
+        assertEquals(2, result.getSecond());
+    }
+
+    @Test
+    void estimateFromAnAllOrNothingEntryDoesNotDiscardHigherCounts() {
+        var builder = TestRecipes.builder(RECIPE_ID);
+        builder.input.put(CAPABILITY, List.of(new Content(1, false, 1, 0), new Content(1, false, 1, 0)));
+        IRecipeHandler<Integer> handler = new IRecipeHandler<>() {
+            public RecipeCapability<Integer> getRecipeCapability() { return CAPABILITY; }
+            public List<Integer> handleRecipeInner(IO io, MBDRecipe recipe, List<Integer> left, String slot, boolean simulate) {
+                // First operation always fits. The second must fit as a whole, so a 100x trial
+                // yields a 50% estimate even though this handler accepts up to 90 operations.
+                return left.get(1) <= 90 ? null : List.of(left.get(1));
+            }
+        };
+        Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> handlers = HashBasedTable.create();
+        handlers.put(IO.IN, CAPABILITY, List.of(handler));
+        assertEquals(90, MBDRecipe.accurateParallel(() -> handlers, builder.buildRawRecipe(), 100, false).getSecond());
+    }
 
     @Test
     void automaticParallelOnlyScalesCatalystsWhenRequired() {

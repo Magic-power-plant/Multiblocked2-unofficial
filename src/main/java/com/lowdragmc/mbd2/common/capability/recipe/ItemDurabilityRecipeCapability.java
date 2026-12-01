@@ -47,6 +47,11 @@ import java.util.stream.Collectors;
  * distinguish durability requirements from ordinary item inputs.</p>
  */
 public class ItemDurabilityRecipeCapability extends RecipeCapability<Ingredient> {
+    @Override
+    public double calculateAmount(List<Ingredient> contents) {
+        return ItemRecipeCapability.CAP.calculateAmount(contents);
+    }
+
     public static final String VANILLA_TYPE = "recipe.capability.item.ingredient.type.vanilla";
     public static final String NBT_TYPE = "recipe.capability.item.ingredient.type.nbt";
 

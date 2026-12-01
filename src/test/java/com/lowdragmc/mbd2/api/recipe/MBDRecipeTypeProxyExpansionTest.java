@@ -15,6 +15,34 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class MBDRecipeTypeProxyExpansionTest {
 
     @Test
+    void registeredConverterReceivesTargetAndTraversalWithoutSubclassing() {
+        var source = type("converter_source");
+        var target = type("converter_target");
+        var sourceId = id("converter_recipe");
+        var original = recipe(source, sourceId);
+        var registry = com.lowdragmc.mbd2.api.registry.MBDRegistries.PROXY_RECIPE_CONVERTERS;
+        registry.unfreeze();
+        try {
+            registry.register(sourceId, new ProxyRecipeConverter() {
+                public boolean supports(RecipeType<?> type) { return type == source; }
+                public MBDRecipe convert(MBDRecipeType receiver, RecipeType<?> type, ResourceLocation id, Recipe<?> recipe, int traversal) {
+                    assertEquals(target, receiver);
+                    assertEquals(sourceId, id);
+                    assertEquals(original, recipe);
+                    return receiver.recipeBuilder(receiver.getProxyRecipeId(id)).priority(traversal).buildRawRecipe();
+                }
+            });
+            var converted = ProxyRecipeConverter.convertRegistered(target, source, sourceId, original, 3);
+            assertEquals(3, converted.priority);
+            assertEquals(id("converter_target/converter_recipe"), converted.id);
+            assertEquals(target, converted.recipeType);
+        } finally {
+            registry.remove(sourceId);
+            registry.freeze();
+        }
+    }
+
+    @Test
     void normalRecipeTablesExpandChainedProxiesRegardlessOfOrder() {
         var sourceType = type("source");
         var first = new ProxyTestRecipeType(id("first"), sourceType);
