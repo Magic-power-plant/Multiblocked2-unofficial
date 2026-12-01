@@ -7,7 +7,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FurnaceBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.fml.loading.FMLPaths;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,7 +23,7 @@ class MultiblockSelectionExportToolItemTest {
 
     @Test
     void reusesFirstEquivalentResourceAndCachesRepeatedStates(@TempDir Path directory) {
-        PredicateResource resource = resource(directory);
+        PredicateResource resource = new PredicateResource(directory.toFile());
         resource.addBuiltinResource("stone.first", new PredicateBlocks(Blocks.STONE));
         resource.addBuiltinResource("stone.duplicate", new PredicateBlocks(Blocks.STONE));
         var cache = new MultiblockSelectionExportToolItem.ExportPredicateCache(resource);
@@ -47,7 +46,7 @@ class MultiblockSelectionExportToolItemTest {
 
     @Test
     void handlesKeyCollisionsAndCountsEachNewPredicateOnlyOnce(@TempDir Path directory) {
-        PredicateResource resource = resource(directory);
+        PredicateResource resource = new PredicateResource(directory.toFile());
         resource.addBuiltinResource("minecraft:dirt", new PredicateBlocks(Blocks.STONE));
         var cache = new MultiblockSelectionExportToolItem.ExportPredicateCache(resource);
 
@@ -69,10 +68,5 @@ class MultiblockSelectionExportToolItemTest {
         assertEquals(3, cache.createdPredicates());
         assertSame(dirtKey, cache.findOrCreate(dirt));
         assertEquals(3, cache.createdPredicates(), "cache hits must not inflate the export's created-resource count");
-    }
-
-    private static PredicateResource resource(Path directory) {
-        FMLPaths.loadAbsolutePaths(directory);
-        return new PredicateResource();
     }
 }

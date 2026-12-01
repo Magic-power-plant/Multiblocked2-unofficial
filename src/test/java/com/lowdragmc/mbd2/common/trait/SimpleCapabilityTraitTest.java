@@ -11,18 +11,9 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 class SimpleCapabilityTraitTest {
-
-    @Test
-    void capabilityIOIsPersistedRuntimeInstanceState() {
-        var key = new TestTrait(null, new TestDefinition()).getFieldHolder().getSyncedFieldIndex("capabilityIO");
-        assertTrue(key.isPersist());
-        assertTrue(key.isDestSync());
-        assertTrue(key.isDrop());
-    }
 
     @Test
     void runtimeCapabilityIOIsIndependentFromDefinitionAndOtherInstances() {

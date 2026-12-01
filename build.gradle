@@ -95,9 +95,21 @@ configurations.configureEach {
 
 println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
 sourceSets {
+    optionalIntegrationTest {
+        compileClasspath += main.output + test.output
+        runtimeClasspath += main.output + test.output
+    }
     gameTest {
         compileClasspath += main.output + main.compileClasspath
     }
+}
+configurations.optionalIntegrationTestImplementation.extendsFrom(configurations.testImplementation)
+configurations.optionalIntegrationTestRuntimeOnly.extendsFrom(configurations.testRuntimeOnly)
+// The production source set still compiles the adapters for these optional mods.
+[configurations.testCompileClasspath, configurations.testRuntimeClasspath].each { coreClasspath ->
+    coreClasspath.exclude group: 'mekanism', module: 'Mekanism'
+    coreClasspath.exclude group: 'curse.maven', module: 'applied-mekanistics-574300'
+    coreClasspath.exclude group: 'curse.maven', module: 'blood-magic-224791'
 }
 configurations.gameTestRuntimeClasspath {
     extendsFrom configurations.runtimeClasspath
@@ -237,7 +249,17 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('test').configure {
     useJUnitPlatform {
-        excludeTags 'performance'
+        excludeTags 'performance', 'mekanism', 'appmek', 'bloodmagic'
+    }
+}
+
+tasks.register('optionalIntegrationTest', Test) {
+    group = 'verification'
+    description = 'Runs the Mekanism, Applied Mekanistics and Blood Magic integration tests.'
+    testClassesDirs = sourceSets.optionalIntegrationTest.output.classesDirs
+    classpath = sourceSets.optionalIntegrationTest.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'mekanism', 'appmek', 'bloodmagic'
     }
 }
 

@@ -19,6 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.registries.RegistryBuilder;
 import net.minecraftforge.registries.IForgeRegistry;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("mekanism")
 class GasTankRadiationTest {
     private static Gas radioactiveGas;
     private static Gas ordinaryGas;

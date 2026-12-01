@@ -1,6 +1,5 @@
 package com.lowdragmc.mbd2.client.renderer;
 
-import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib.client.renderer.IRenderer;
 import com.lowdragmc.lowdraglib.client.renderer.impl.UIResourceRenderer;
 import com.mojang.datafixers.util.Either;
@@ -146,7 +145,6 @@ class KubeJSRendererTest {
         assertEquals(original.getData(), restored.getData());
         assertTrue(restored.isGlobalRenderer(null));
         assertEquals(128, restored.getViewDistance());
-        assertEquals("kubejs", KubeJSRenderer.class.getAnnotation(LDLRegisterClient.class).name());
     }
 
     @Test

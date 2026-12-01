@@ -19,12 +19,14 @@ import com.lowdragmc.mbd2.integration.ae2.storage.MEInterfaceKeyStorage;
 import com.lowdragmc.mbd2.integration.mekanism.MekanismChemicalRecipeCapability;
 import mekanism.api.chemical.gas.GasStack;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("appmek")
 class MEChemicalRecipeHandlerTest {
     @BeforeAll static void bootstrap() { AppliedMekanisticsTestBootstrap.init(); }
 

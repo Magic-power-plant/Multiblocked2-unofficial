@@ -9,8 +9,6 @@ import com.lowdragmc.mbd2.api.recipe.MBDRecipeBuilder;
 import com.lowdragmc.mbd2.api.recipe.ingredient.SizedIngredient;
 import com.lowdragmc.mbd2.common.capability.recipe.ForgeEnergyRecipeCapability;
 import com.lowdragmc.mbd2.common.capability.recipe.ItemRecipeCapability;
-import com.lowdragmc.mbd2.integration.bloodmagic.BloodMagicWill;
-import com.lowdragmc.mbd2.integration.bloodmagic.BloodMagicWillRecipeCapability;
 import com.google.gson.JsonObject;
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
@@ -18,7 +16,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.Test;
-import wayoftime.bloodmagic.api.compat.EnumDemonWillType;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -159,19 +156,6 @@ class ContentOutputRangeTest {
 
         assertEquals(15L, parallel.getContent());
         assertRange(parallel, 2, 4);
-    }
-
-    @Test
-    void outputMultiplierOnlyScalesThePrimaryCapabilityAmount() throws Exception {
-        BloodMagicWill original = new BloodMagicWill(EnumDemonWillType.DEFAULT, 10, 100);
-        Content content = new Content(original, false, 1, 0, 3, 3);
-
-        Method copy = MBDRecipe.class.getDeclaredMethod("copyOutputContent", RecipeCapability.class, Content.class, boolean.class);
-        copy.setAccessible(true);
-        BloodMagicWill rolled = (BloodMagicWill) copy.invoke(null, BloodMagicWillRecipeCapability.CAP, content, false);
-
-        assertEquals(30, rolled.amount());
-        assertEquals(100, rolled.maxOutput());
     }
 
     @Test

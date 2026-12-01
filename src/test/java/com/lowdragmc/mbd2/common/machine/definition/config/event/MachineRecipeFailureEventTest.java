@@ -2,13 +2,11 @@ package com.lowdragmc.mbd2.common.machine.definition.config.event;
 
 import com.lowdragmc.lowdraglib.gui.graphprocessor.data.parameter.ExposedParameter;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
-import net.minecraft.nbt.CompoundTag;
+import com.lowdragmc.mbd2.api.recipe.TestRecipes;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,17 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MachineRecipeFailureEventTest {
-    private static final MBDRecipe RECIPE = new MBDRecipe(
-            null,
-            ResourceLocation.fromNamespaceAndPath("mbd2", "failure_event_test"),
-            Map.of(),
-            Map.of(),
-            List.of(),
-            new CompoundTag(),
-            20,
-            false,
-            false,
-            0);
+    private static final MBDRecipe RECIPE = TestRecipes.builder("failure_event_test").buildRawRecipe();
 
     @Test
     void modifyFailureRejectsRecipeAndKeepsLiteralReason() {

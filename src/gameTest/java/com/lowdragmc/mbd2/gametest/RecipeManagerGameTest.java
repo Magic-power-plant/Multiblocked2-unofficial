@@ -2,20 +2,29 @@ package com.lowdragmc.mbd2.gametest;
 
 import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
+import com.lowdragmc.mbd2.api.recipe.MBDRecipeBuilder;
+import com.lowdragmc.mbd2.api.recipe.MBDRecipeSerializer;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
+import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.event.MBDRegistryEvent;
+import com.lowdragmc.mbd2.core.mixins.RecipeManagerAccessor;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.gametest.framework.GlobalTestReporter;
+import net.minecraft.gametest.framework.JUnitLikeTestReporter;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraftforge.common.crafting.conditions.ICondition;
+import net.minecraftforge.event.RegisterGameTestsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.registries.ForgeRegistries;
 
+import javax.xml.parsers.ParserConfigurationException;
+import java.io.File;
 import java.util.List;
 import java.util.Map;
 
@@ -26,10 +35,34 @@ public class RecipeManagerGameTest {
     private static final MBDRecipeType TYPE = new MBDRecipeType(MBD2.id("gametest_publication"));
 
     @SubscribeEvent
+    public static void recordGameTestResults(RegisterGameTestsEvent event) throws ParserConfigurationException {
+        GlobalTestReporter.replaceWith(new JUnitLikeTestReporter(new File("game-test-results.xml")));
+    }
+
+    @SubscribeEvent
     public static void registerType(MBDRegistryEvent.MBDRecipeType event) {
         var builtIn = recipe("builtin", 0);
         TYPE.getBuiltinRecipes().put(builtIn.id, builtIn);
         event.register(TYPE);
+    }
+
+    @GameTest(template = "empty")
+    public static void serverReloadPublishesRegisteredRecipe(GameTestHelper helper) {
+        var typeId = TYPE.getRegistryName();
+        helper.assertTrue(ForgeRegistries.RECIPE_TYPES.getValue(typeId) == TYPE, "Missing Forge recipe type " + typeId);
+        helper.assertTrue(MBDRegistries.RECIPE_TYPES.get(typeId) == TYPE, "Missing MBD recipe type " + typeId);
+        helper.assertTrue(ForgeRegistries.RECIPE_SERIALIZERS.getValue(typeId) instanceof MBDRecipeSerializer,
+                "Missing serializer for " + typeId);
+
+        var manager = helper.getLevel().getServer().getRecipeManager();
+        helper.assertTrue(manager instanceof RecipeManagerAccessor, "RecipeManagerAccessor was not applied");
+        var id = MBD2.id("gametest_publication/builtin");
+        var expected = TYPE.getBuiltinRecipes().get(id);
+        helper.assertTrue(expected != null && manager.byKey(id).orElse(null) == expected,
+                "Server datapack reload did not publish " + id);
+        var bucket = ((RecipeManagerAccessor) manager).getRawRecipes().get(TYPE);
+        helper.assertTrue(bucket != null && bucket.get(id) == expected, "Server type index is missing " + id);
+        helper.succeed();
     }
 
     @GameTest(template = "empty")
@@ -63,7 +96,7 @@ public class RecipeManagerGameTest {
     }
 
     private static MBDRecipe recipe(String name, int priority) {
-        return new MBDRecipe(TYPE, MBD2.id("gametest_publication/" + name), Map.of(), Map.of(),
-                List.of(), new CompoundTag(), 20, false, false, priority);
+        return MBDRecipeBuilder.of(MBD2.id("gametest_publication/" + name), TYPE)
+                .duration(20).priority(priority).buildRawRecipe();
     }
 }

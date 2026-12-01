@@ -28,6 +28,8 @@ Multiblocked2-unofficial fork 自 Multiblocked 2 的 Minecraft 1.20.1 版本，�
 .\gradlew.bat build
 ```
 
+`test` 运行核心 JUnit 套件。`optionalIntegrationTest` 单独运行 Mekanism、Applied Mekanistics 和 Blood Magic 的测试。`runGameTestServer` 启动 Forge 验证 Mixin 和配方注册，结果写入 `build/gameTest/game-test-results.xml`。
+
 ### 上游项目
 
 原项目可以在这里找到：[Multiblocked](https://www.curseforge.com/minecraft/mc-mods/multiblocked "multiblocked")
@@ -102,6 +104,8 @@ Upstream Multiblocked2 is licensed under LGPL-3.0. This fork includes code from 
 ```powershell
 .\gradlew.bat build
 ```
+
+Run `test` for the core JUnit suite and `optionalIntegrationTest` for the Mekanism, Applied Mekanistics and Blood Magic tests. `runGameTestServer` launches Forge to verify mixins and recipe registration and writes `build/gameTest/game-test-results.xml`.
 
 ### Upstream Project
 

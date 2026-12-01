@@ -33,7 +33,12 @@ public class PredicateResource extends Resource<SimplePredicate> {
      * Creates the predicate resource and registers built-in predicates.
      */
     public PredicateResource() {
-        super(new File(LDLib.getLDLibDir(), "assets/resources/predicates"));
+        this(new File(LDLib.getLDLibDir(), "assets/resources/predicates"));
+    }
+
+    /** Creates the same resource in the supplied predicate directory. */
+    public PredicateResource(File predicateDirectory) {
+        super(predicateDirectory);
         addBuiltinResource("any", SimplePredicate.ANY);
         addBuiltinResource("air", SimplePredicate.AIR);
     }

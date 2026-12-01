@@ -13,7 +13,6 @@ import com.lowdragmc.mbd2.api.recipe.content.Content;
 import com.lowdragmc.mbd2.api.recipe.content.SerializerInteger;
 import com.lowdragmc.mbd2.performance.StressTestSupport;
 import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -22,7 +21,6 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nullable;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -52,23 +50,18 @@ class RecipeLogic100kMachineStressTest {
     private static final ResourceAmounts FLUID = new ResourceAmounts(11, 5, 3, 2);
     private static final ResourceAmounts ENERGY = new ResourceAmounts(13, 7, 5, 4);
 
-    private static final MBDRecipe STRESS_RECIPE = new MBDRecipe(
-            null,
-            ResourceLocation.fromNamespaceAndPath("mbd2", "test/recipe_logic_100k_stress"),
-            Map.of(
-                    ITEM_CAPABILITY, List.of(normalContent(ITEM.input()), tickContent(ITEM.tickInput())),
-                    FLUID_CAPABILITY, List.of(normalContent(FLUID.input()), tickContent(FLUID.tickInput())),
-                    ENERGY_CAPABILITY, List.of(normalContent(ENERGY.input()), tickContent(ENERGY.tickInput()))),
-            Map.of(
-                    ITEM_CAPABILITY, List.of(normalContent(ITEM.output()), tickContent(ITEM.tickOutput())),
-                    FLUID_CAPABILITY, List.of(normalContent(FLUID.output()), tickContent(FLUID.tickOutput())),
-                    ENERGY_CAPABILITY, List.of(normalContent(ENERGY.output()), tickContent(ENERGY.tickOutput()))),
-            List.of(),
-            new CompoundTag(),
-            SERVER_TICK_COUNT + 1,
-            false,
-            false,
-            0);
+    private static final MBDRecipe STRESS_RECIPE = stressRecipe();
+
+    private static MBDRecipe stressRecipe() {
+        var builder = TestRecipes.builder("test/recipe_logic_100k_stress").duration(SERVER_TICK_COUNT + 1);
+        builder.input.put(ITEM_CAPABILITY, List.of(normalContent(ITEM.input()), tickContent(ITEM.tickInput())));
+        builder.input.put(FLUID_CAPABILITY, List.of(normalContent(FLUID.input()), tickContent(FLUID.tickInput())));
+        builder.input.put(ENERGY_CAPABILITY, List.of(normalContent(ENERGY.input()), tickContent(ENERGY.tickInput())));
+        builder.output.put(ITEM_CAPABILITY, List.of(normalContent(ITEM.output()), tickContent(ITEM.tickOutput())));
+        builder.output.put(FLUID_CAPABILITY, List.of(normalContent(FLUID.output()), tickContent(FLUID.tickOutput())));
+        builder.output.put(ENERGY_CAPABILITY, List.of(normalContent(ENERGY.output()), tickContent(ENERGY.tickOutput())));
+        return builder.buildRawRecipe();
+    }
 
     @Test
     void exercisesOneHundredThousandMachinesThroughMatchingIoAndTicks() {

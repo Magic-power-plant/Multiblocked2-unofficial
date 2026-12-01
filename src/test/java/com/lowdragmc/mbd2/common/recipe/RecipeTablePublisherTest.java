@@ -8,9 +8,9 @@ import com.lowdragmc.mbd2.api.capability.recipe.IRecipeHandler;
 import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
+import com.lowdragmc.mbd2.api.recipe.TestRecipes;
 import com.lowdragmc.mbd2.performance.StressTestSupport;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
@@ -301,7 +301,7 @@ class RecipeTablePublisherTest {
     }
 
     private static MBDRecipe mbdRecipe(MBDRecipeType type, ResourceLocation id) {
-        return new MBDRecipe(type, id, Map.of(), Map.of(), List.of(), new CompoundTag(), 20, false, false, 0);
+        return TestRecipes.builder(id).recipeType(type).buildRawRecipe();
     }
 
     private record ExternalRecipe(ResourceLocation id, RecipeType<?> type) implements Recipe<Container> {

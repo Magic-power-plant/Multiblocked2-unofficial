@@ -9,15 +9,14 @@ import com.lowdragmc.mbd2.api.machine.IMachine;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
+import com.lowdragmc.mbd2.api.recipe.TestRecipes;
 import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -114,17 +113,7 @@ class ThreadedRecipeLogicSearchTest {
     }
 
     private static MBDRecipe recipe(String path, int priority) {
-        return new MBDRecipe(
-                null,
-                ResourceLocation.fromNamespaceAndPath("mbd2", path),
-                Map.of(),
-                Map.of(),
-                List.of(),
-                new CompoundTag(),
-                20,
-                false,
-                false,
-                priority);
+        return TestRecipes.builder(path).priority(priority).buildRawRecipe();
     }
 
     private static String id(MBDRecipe recipe) {

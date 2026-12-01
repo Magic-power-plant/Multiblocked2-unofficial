@@ -61,7 +61,9 @@ class MBDRecipeParallelCatalystTest {
 
         assertTrue(metadataRecipe(true).toBuilder().buildRawRecipe().isForceParallelCatalyst);
 
-        var legacyRecipe = new MBDRecipe(null, RECIPE_ID, Map.of(), Map.of(), List.of(), new CompoundTag(), 100, false, false, 0);
+        // Exercise the compatibility constructor itself to verify its default catalyst policy.
+        var legacyRecipe = new MBDRecipe(null, RECIPE_ID, Map.of(), Map.of(), List.of(), new CompoundTag(),
+                100, false, false, 0);
         assertFalse(legacyRecipe.isForceParallelCatalyst);
     }
 
@@ -91,37 +93,15 @@ class MBDRecipeParallelCatalystTest {
     }
 
     private static MBDRecipe parallelRecipe(boolean isForceParallelCatalyst) {
-        return new MBDRecipe(
-                null,
-                RECIPE_ID,
-                Map.of(CAPABILITY, List.of(
-                        new Content(1, false, 0, 0),
-                        new Content(1, false, 1, 0))),
-                Map.of(),
-                List.of(),
-                new CompoundTag(),
-                100,
-                false,
-                false,
-                0,
-                null,
-                isForceParallelCatalyst);
+        var builder = TestRecipes.builder(RECIPE_ID).duration(100).isForceParallelCatalyst(isForceParallelCatalyst);
+        builder.input.put(CAPABILITY, List.of(new Content(1, false, 0, 0), new Content(1, false, 1, 0)));
+        return builder.buildRawRecipe();
     }
 
     private static MBDRecipe metadataRecipe(boolean isForceParallelCatalyst) {
-        return new MBDRecipe(
-                new MBDRecipeType(ResourceLocation.fromNamespaceAndPath("mbd2", "test_parallel_catalyst")),
-                RECIPE_ID,
-                Map.of(),
-                Map.of(),
-                List.of(),
-                new CompoundTag(),
-                100,
-                false,
-                false,
-                0,
-                null,
-                isForceParallelCatalyst);
+        return TestRecipes.builder(RECIPE_ID)
+                .recipeType(new MBDRecipeType(ResourceLocation.fromNamespaceAndPath("mbd2", "test_parallel_catalyst")))
+                .duration(100).isForceParallelCatalyst(isForceParallelCatalyst).buildRawRecipe();
     }
 
     private static IRecipeCapabilityHolder holderWithCapacity(int capacity) {

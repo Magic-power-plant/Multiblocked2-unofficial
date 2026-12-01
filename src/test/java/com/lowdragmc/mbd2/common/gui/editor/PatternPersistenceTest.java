@@ -13,7 +13,6 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraftforge.fml.loading.FMLPaths;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -112,9 +111,8 @@ class PatternPersistenceTest {
 
         var loaded = PatternFileStore.readProjectFile(file);
         assertNotNull(loaded);
-        FMLPaths.loadAbsolutePaths(directory);
         var grid = MultiblockMachineProject.deserializeBlockPlaceholders(
-                loaded.getCompound("placeholders"), new PredicateResource());
+                loaded.getCompound("placeholders"), new PredicateResource(directory.toFile()));
 
         assertEquals(Set.of(Either.left("air")), grid[0][0][0].getPredicates());
         assertTrue(grid[0][0][0].isController());
@@ -164,8 +162,7 @@ class PatternPersistenceTest {
 
     @Test
     void keepsIndexedHolderDecodingAndRejectsInvalidReferences(@TempDir Path directory) {
-        FMLPaths.loadAbsolutePaths(directory);
-        var predicateResource = new PredicateResource();
+        var predicateResource = new PredicateResource(directory.toFile());
         var placeholders = new CompoundTag();
         placeholders.putInt("x", 1);
         placeholders.putInt("y", 1);
@@ -199,8 +196,7 @@ class PatternPersistenceTest {
 
     @Test
     void serializesRepeatedLargeGridWithoutChangingIndexedFormat(@TempDir Path directory) {
-        FMLPaths.loadAbsolutePaths(directory);
-        var predicateResource = new PredicateResource();
+        var predicateResource = new PredicateResource(directory.toFile());
         var shared = BlockPlaceholder.create(predicateResource, Either.left("shared"));
         var grid = new BlockPlaceholder[64][64][16];
         for (BlockPlaceholder[][] slice : grid) {

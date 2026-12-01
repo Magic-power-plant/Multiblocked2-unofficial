@@ -4,7 +4,6 @@ import com.lowdragmc.mbd2.XeiTestBootstrap;
 import com.lowdragmc.mbd2.common.gui.editor.PredicateResource;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.fml.loading.FMLPaths;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,9 +28,8 @@ class MultiblockSelectionExportPerformanceTest {
 
     @Test
     void resolvesRichBlockStatesAndMillionCachedCells(@TempDir Path directory) {
-        FMLPaths.loadAbsolutePaths(directory);
         List<BlockState> states = selectDistinctStates();
-        PredicateResource resource = new PredicateResource();
+        PredicateResource resource = new PredicateResource(directory.toFile());
 
         long coldStarted = System.nanoTime();
         var cache = new MultiblockSelectionExportToolItem.ExportPredicateCache(resource);

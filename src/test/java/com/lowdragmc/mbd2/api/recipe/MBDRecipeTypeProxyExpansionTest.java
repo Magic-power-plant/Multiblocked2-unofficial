@@ -1,6 +1,5 @@
 package com.lowdragmc.mbd2.api.recipe;
 
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -188,7 +187,7 @@ class MBDRecipeTypeProxyExpansionTest {
     }
 
     private static MBDRecipe recipe(MBDRecipeType type, ResourceLocation id) {
-        return new MBDRecipe(type, id, Map.of(), Map.of(), List.of(), new CompoundTag(), 20, false, false, 0);
+        return TestRecipes.builder(id).recipeType(type).buildRawRecipe();
     }
 
     /**

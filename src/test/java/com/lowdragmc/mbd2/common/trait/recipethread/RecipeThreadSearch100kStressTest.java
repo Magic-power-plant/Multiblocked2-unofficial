@@ -9,9 +9,9 @@ import com.lowdragmc.mbd2.api.machine.IMachine;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
+import com.lowdragmc.mbd2.api.recipe.TestRecipes;
 import com.lowdragmc.mbd2.performance.StressTestSupport;
 import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.junit.jupiter.api.Tag;
@@ -92,17 +92,7 @@ class RecipeThreadSearch100kStressTest {
         Map<ResourceLocation, MBDRecipe> candidates = new HashMap<>();
         for (int candidate = 0; candidate < CANDIDATE_COUNT; candidate++) {
             ResourceLocation id = ResourceLocation.fromNamespaceAndPath("mbd2", "stress/search_" + candidate);
-            candidates.put(id, new MBDRecipe(
-                    null,
-                    id,
-                    Map.of(),
-                    Map.of(),
-                    List.of(),
-                    new CompoundTag(),
-                    20,
-                    false,
-                    false,
-                    candidate));
+            candidates.put(id, TestRecipes.builder(id).priority(candidate).buildRawRecipe());
         }
         return Map.copyOf(candidates);
     }

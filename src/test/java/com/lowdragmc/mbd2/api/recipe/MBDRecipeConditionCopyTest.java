@@ -1,12 +1,10 @@
 package com.lowdragmc.mbd2.api.recipe;
 
 import com.lowdragmc.mbd2.common.recipe.PositionYCondition;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,8 +14,7 @@ class MBDRecipeConditionCopyTest {
     void editingConditionsOnlyAffectsTheSelectedRecipeCopy() {
         var height = new PositionYCondition(10, 80);
         height.setReverse(true);
-        var original = new MBDRecipe(null, ResourceLocation.parse("mbd2:original"), Map.of(), Map.of(),
-                List.of(height), new CompoundTag(), 20, false, false, 0);
+        var original = TestRecipes.builder("original").addCondition(height).buildRawRecipe();
         var firstCopy = original.deepCopied(ResourceLocation.parse("mbd2:first_copy"));
         var secondCopy = firstCopy.deepCopied(ResourceLocation.parse("mbd2:second_copy"));
 

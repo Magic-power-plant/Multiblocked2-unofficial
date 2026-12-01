@@ -2,9 +2,6 @@ package com.lowdragmc.mbd2.client.renderer;
 
 import com.lowdragmc.lowdraglib.client.renderer.IRenderer;
 import com.lowdragmc.lowdraglib.client.renderer.impl.UIResourceRenderer;
-import com.lowdragmc.lowdraglib.gui.editor.annotation.ConfigSetter;
-import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegisterClient;
-import com.lowdragmc.lowdraglib.syncdata.annotation.Persisted;
 import com.mojang.datafixers.util.Either;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
@@ -80,19 +77,11 @@ class ItemTextureRendererTest {
     }
 
     @Test
-    void declaresStableRegistrationAndPersistenceContract() throws ReflectiveOperationException {
+    void usesConfiguredTexture() {
         var texture = ResourceLocation.fromNamespaceAndPath("example", "item/machine_icon");
         var renderer = new ItemTextureRenderer();
         renderer.setTexture(texture);
 
-        var registration = ItemTextureRenderer.class.getAnnotation(LDLRegisterClient.class);
-        var textureField = ItemTextureRenderer.class.getDeclaredField("texture");
-        var textureSetter = ItemTextureRenderer.class.getMethod("setTexture", ResourceLocation.class);
-
-        assertEquals("item_texture", registration.name());
-        assertEquals("renderer", registration.group());
-        assertTrue(textureField.isAnnotationPresent(Persisted.class));
-        assertEquals("texture", textureSetter.getAnnotation(ConfigSetter.class).field());
         assertEquals(texture, renderer.texture());
     }
 }

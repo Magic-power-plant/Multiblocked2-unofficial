@@ -28,28 +28,31 @@ class LargeMultiblockFootprintStressTest {
             "mbd2.stress.largeMultiblockMachineCount", REQUIRED_MACHINE_COUNT);
     private static final int WIDTH = 513;
     private static final int HEIGHT = 513;
-    private static final int DEPTH = 257;
     private static final int DETECTION_DEPTH = 3;
-    private static final long LOGICAL_BLOCK_COUNT = (long) WIDTH * HEIGHT * DEPTH;
+    // The two stored aisles expand to 2^31 positions, one above the int-indexed limit.
+    private static final int OVERSIZED_WIDTH = 1024;
+    private static final int OVERSIZED_HEIGHT = 1024;
+    private static final int OVERSIZED_DEPTH = 2048;
+    private static final long LOGICAL_BLOCK_COUNT = (long) OVERSIZED_WIDTH * OVERSIZED_HEIGHT * OVERSIZED_DEPTH;
     private static final int DETECTION_BLOCK_COUNT = WIDTH * HEIGHT * DETECTION_DEPTH;
     private static final RelativeDirection[] STRUCTURE_DIRECTIONS = {
             RelativeDirection.LEFT, RelativeDirection.UP, RelativeDirection.FRONT
     };
     private static final int[][] AISLE_REPETITIONS = {
-            {1, 1}, {DEPTH - 1, DEPTH - 1}
+            {1, 1}, {OVERSIZED_DEPTH - 1, OVERSIZED_DEPTH - 1}
     };
     private static final int[] CENTER_OFFSET = {0, 0, 0, 0, 0};
-    private static final BlockPattern DETECTION_PATTERN = createLargestSupportedDetectionPattern();
+    private static final BlockPattern DETECTION_PATTERN = createDetectionPattern();
 
     @Test
-    void rejectsOneHundredDefinitionsLargerThan512x512x256BeforeWorldScanning() {
+    void rejectsOneHundredDefinitionsBeyondTheExpandedBlockLimitBeforeWorldScanning() {
         requireStressMachineCount();
         assertTrue(LOGICAL_BLOCK_COUNT > BlockPattern.MAX_EXPANDED_PATTERN_BLOCKS,
                 "the fixture must exceed the compiled-pattern block limit");
 
         TraceabilityPredicate[][][] template = createLargePatternTemplate();
         int[] rejectedDefinitions = {0};
-        StressTestSupport.measure("multiblock-513x513x257-definition-guard", MACHINE_COUNT, 1, MACHINE_COUNT, () -> {
+        StressTestSupport.measure("multiblock-1024x1024x2048-definition-guard", MACHINE_COUNT, 1, MACHINE_COUNT, () -> {
             for (int index = 0; index < MACHINE_COUNT; index++) {
                 try {
                     new BlockPattern(template, STRUCTURE_DIRECTIONS, AISLE_REPETITIONS, CENTER_OFFSET);
@@ -67,12 +70,10 @@ class LargeMultiblockFootprintStressTest {
     }
 
     /**
-     * Runs the real matcher on the largest accepted pattern that retains a
-     * 513 by 513 cross-section. The 513 by 513 by 257 fixture is intentionally
-     * rejected above, so it cannot safely enter this phase.
+     * Runs the real matcher on a 513 by 513 cross-section three aisles deep.
      */
     @Test
-    void detectsOneHundredLargestSupportedPatternsThroughTheMatcher() {
+    void detectsOneHundredLargePatternsThroughTheMatcher() {
         requireStressMachineCount();
         assertTrue(DETECTION_BLOCK_COUNT <= BlockPattern.MAX_EXPANDED_PATTERN_BLOCKS,
                 "the detection fixture must remain within the compiled-pattern block limit");
@@ -103,7 +104,7 @@ class LargeMultiblockFootprintStressTest {
     private static TraceabilityPredicate[][][] createLargePatternTemplate() {
         TraceabilityPredicate ordinary = new TraceabilityPredicate();
         TraceabilityPredicate controller = new TraceabilityPredicate().setController();
-        var predicates = new TraceabilityPredicate[2][HEIGHT][WIDTH];
+        var predicates = new TraceabilityPredicate[2][OVERSIZED_HEIGHT][OVERSIZED_WIDTH];
         for (TraceabilityPredicate[][] aisle : predicates) {
             for (TraceabilityPredicate[] row : aisle) {
                 Arrays.fill(row, ordinary);
@@ -113,7 +114,7 @@ class LargeMultiblockFootprintStressTest {
         return predicates;
     }
 
-    private static BlockPattern createLargestSupportedDetectionPattern() {
+    private static BlockPattern createDetectionPattern() {
         TraceabilityPredicate ordinary = new TraceabilityPredicate();
         TraceabilityPredicate controller = new TraceabilityPredicate().setController();
         var predicates = new TraceabilityPredicate[DETECTION_DEPTH][HEIGHT][WIDTH];
