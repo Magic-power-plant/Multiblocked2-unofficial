@@ -1,6 +1,8 @@
 package com.lowdragmc.mbd2.common.trait.recipethread;
 
 import com.lowdragmc.mbd2.XeiTestBootstrap;
+import com.lowdragmc.lowdraglib.gui.editor.annotation.LDLRegister;
+import com.lowdragmc.mbd2.common.machine.MBDMachine;
 import com.lowdragmc.mbd2.common.blockentity.MachineBlockEntity;
 import com.lowdragmc.mbd2.common.machine.MBDMultiblockMachine;
 import com.lowdragmc.mbd2.common.machine.definition.MultiblockMachineDefinition;
@@ -11,7 +13,6 @@ import net.minecraftforge.fml.ModList;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,11 +33,10 @@ class RecipeThreadLifecycleTest {
     }
 
     @Test
-    void structureInvalidationResetsBaseAndEveryExtraLane() throws Exception {
+    void structureInvalidationResetsBaseAndEveryExtraLane() {
         var machine = newMultiblockMachine(3);
         RecipeThreadTrait trait = Objects.requireNonNull(RecipeThreadTrait.get(machine));
-        var probe = new CountingThreadedRecipeLogic(machine, 2);
-        extraThreads(trait).set(1, probe);
+        var probe = (CountingThreadedRecipeLogic) lane(trait, 2);
         machine.getRecipeLogic().setProgress(7);
         machine.getRecipeLogic().setDuration(14);
         lane(trait, 1).setProgress(11);
@@ -59,11 +59,10 @@ class RecipeThreadLifecycleTest {
     }
 
     @Test
-    void extraLanesTickOnlyWhenControllerIsFormedAndValid() throws Exception {
+    void extraLanesTickOnlyWhenControllerIsFormedAndValid() {
         var machine = newMultiblockMachine(2);
         RecipeThreadTrait trait = Objects.requireNonNull(RecipeThreadTrait.get(machine));
-        var probe = new CountingThreadedRecipeLogic(machine, 1);
-        extraThreads(trait).set(0, probe);
+        var probe = (CountingThreadedRecipeLogic) lane(trait, 1);
 
         trait.serverTick();
         assertEquals(0, probe.serverTicks, "an unformed controller must not tick extra lanes");
@@ -72,13 +71,13 @@ class RecipeThreadLifecycleTest {
         trait.serverTick();
         assertEquals(0, probe.serverTicks, "a formed controller must wait for its parts to be validated");
 
-        setBooleanField(machine, "isFormedValid", true);
+        machine.onStructureFormed();
         trait.serverTick();
         assertEquals(1, probe.serverTicks, "a formed and valid controller must tick extra lanes");
     }
 
     private static MBDMultiblockMachine newMultiblockMachine(int maxThreads) {
-        RecipeThreadTraitDefinition threads = new RecipeThreadTraitDefinition();
+        RecipeThreadTraitDefinition threads = new CountingThreadDefinition();
         threads.setMaxThreads(maxThreads);
         ConfigMachineSettings settings = ConfigMachineSettings.builder()
                 .traitDefinition(threads)
@@ -97,25 +96,19 @@ class RecipeThreadLifecycleTest {
         return (ThreadedRecipeLogic) Objects.requireNonNull(trait.getRecipeLogic(threadId));
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<ThreadedRecipeLogic> extraThreads(RecipeThreadTrait trait) throws ReflectiveOperationException {
-        Field field = RecipeThreadTrait.class.getDeclaredField("extraThreads");
-        field.setAccessible(true);
-        return (List<ThreadedRecipeLogic>) field.get(trait);
-    }
-
-    private static void setBooleanField(MBDMultiblockMachine machine, String name, boolean value)
-            throws ReflectiveOperationException {
-        Field field = MBDMultiblockMachine.class.getDeclaredField(name);
-        field.setAccessible(true);
-        field.setBoolean(machine, value);
+    @LDLRegister(name = "counting_threads", group = "test")
+    private static final class CountingThreadDefinition extends RecipeThreadTraitDefinition {
+        @Override
+        ThreadedRecipeLogic createLane(MBDMachine machine, int threadId) {
+            return new CountingThreadedRecipeLogic(machine, threadId);
+        }
     }
 
     private static final class CountingThreadedRecipeLogic extends ThreadedRecipeLogic {
         private int serverTicks;
         private int resetThreadId;
 
-        private CountingThreadedRecipeLogic(MBDMultiblockMachine machine, int threadId) {
+        private CountingThreadedRecipeLogic(MBDMachine machine, int threadId) {
             super(machine, threadId);
         }
 

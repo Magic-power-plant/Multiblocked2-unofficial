@@ -1,9 +1,9 @@
-package com.lowdragmc.mbd2.common.xei;
+package com.lowdragmc.mbd2.common.machine.definition;
 
 import com.lowdragmc.mbd2.XeiTestBootstrap;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
-import com.lowdragmc.mbd2.common.machine.definition.MBDMachineDefinition;
+import com.lowdragmc.mbd2.common.xei.XeiCatalystResolver;
 import com.lowdragmc.mbd2.common.machine.definition.config.ConfigRecipeLogicSettings;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -11,7 +11,6 @@ import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
 
-import java.lang.reflect.Field;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class XeiCatalystResolverTest {
     @BeforeAll static void bootstrap() { XeiTestBootstrap.init(); }
 
-    @Test void invalidItemsFallBackAndDuplicatesMergeMemberMetadata() throws Exception {
+    @Test void invalidItemsFallBackAndDuplicatesMergeMemberMetadata() {
         var type = new MBDRecipeType(id("fallback"));
         MBDRegistries.RECIPE_TYPES.unfreeze();
         try { MBDRegistries.RECIPE_TYPES.register(type.getRegistryName(), type); }
@@ -39,7 +38,7 @@ class XeiCatalystResolverTest {
         } finally { MBDRegistries.RECIPE_TYPES.remove(type.getRegistryName()); }
     }
 
-    @Test void defaultsRemainIndependentAndBucketKindsCannotCollide() throws Exception {
+    @Test void defaultsRemainIndependentAndBucketKindsCannotCollide() {
         var type = new MBDRecipeType(id("defaults"));
         MBDRegistries.RECIPE_TYPES.unfreeze();
         try { MBDRegistries.RECIPE_TYPES.register(type.getRegistryName(), type); }
@@ -58,7 +57,7 @@ class XeiCatalystResolverTest {
         } finally { MBDRegistries.RECIPE_TYPES.remove(type.getRegistryName()); }
     }
     @Test
-    void selectsPerTypeDeterministicallyAndRetainsUngroupedMachines() throws Exception {
+    void selectsPerTypeDeterministicallyAndRetainsUngroupedMachines() {
         var t1 = new MBDRecipeType(id("type_one"));
         var t2 = new MBDRecipeType(id("type_two"));
         MBDRegistries.RECIPE_TYPES.unfreeze();
@@ -87,14 +86,12 @@ class XeiCatalystResolverTest {
     private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("xei_test", path); }
 
     private static MBDMachineDefinition machine(String path, Item item, String group, int priority,
-                                                MBDRecipeType type) throws Exception {
+                                                MBDRecipeType type) {
         var settings = ConfigRecipeLogicSettings.builder().recipeTypes(new ResourceLocation[]{type.getRegistryName()}).build();
         settings.setXeiCatalystGroup(group);
         settings.setXeiCatalystPriority(priority);
         var machine = MBDMachineDefinition.builder().id(id(path)).recipeLogicSettings(settings).build();
-        Field field = MBDMachineDefinition.class.getDeclaredField("item");
-        field.setAccessible(true);
-        field.set(machine, item);
+        machine.item(item);
         return machine;
     }
 }

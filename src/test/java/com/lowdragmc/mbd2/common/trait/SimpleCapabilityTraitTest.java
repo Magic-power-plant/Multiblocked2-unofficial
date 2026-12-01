@@ -8,22 +8,20 @@ import com.lowdragmc.mbd2.common.machine.MBDMachine;
 import net.minecraft.nbt.IntTag;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 class SimpleCapabilityTraitTest {
 
     @Test
-    void capabilityIOIsPersistedRuntimeInstanceState() throws NoSuchFieldException {
-        Field capabilityIO = SimpleCapabilityTrait.class.getDeclaredField("capabilityIO");
-        assertNotNull(capabilityIO.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.Persisted.class));
-        assertNotNull(capabilityIO.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced.class));
-        assertNotNull(capabilityIO.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.DropSaved.class));
-        assertNotNull(new TestTrait(null, new TestDefinition()).getFieldHolder().getSyncedFieldIndex("capabilityIO"));
+    void capabilityIOIsPersistedRuntimeInstanceState() {
+        var key = new TestTrait(null, new TestDefinition()).getFieldHolder().getSyncedFieldIndex("capabilityIO");
+        assertTrue(key.isPersist());
+        assertTrue(key.isDestSync());
+        assertTrue(key.isDrop());
     }
 
     @Test

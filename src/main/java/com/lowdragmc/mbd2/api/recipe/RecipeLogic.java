@@ -27,7 +27,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraftforge.common.ForgeHooks;
-import org.jetbrains.annotations.VisibleForTesting;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -187,7 +186,6 @@ public class RecipeLogic implements IEnhancedManaged {
     @Persisted
     @Setter
     protected int fuelMaxTime;
-    @Getter(onMethod_ = @VisibleForTesting)
     protected boolean recipeDirty;
     @DropSaved
     @Persisted

@@ -86,7 +86,7 @@ class MBDRecipeTypeProxyExpansionTest {
         var first = new ProxyTestRecipeType(id("cycle_first"), sourceType);
         var second = new ProxyTestRecipeType(id("cycle_second"), first);
         // Add the back edge after construction so the two types form a cycle.
-        addProxyType(first, second);
+        first.addProxyRecipeType(second);
         var sourceId = id("cycle_recipe");
         var recipes = new LinkedHashMap<RecipeType<?>, Map<ResourceLocation, Recipe<?>>>();
         recipes.put(sourceType, new LinkedHashMap<>(Map.of(sourceId, recipe(sourceType, sourceId))));
@@ -189,17 +189,6 @@ class MBDRecipeTypeProxyExpansionTest {
 
     private static MBDRecipe recipe(MBDRecipeType type, ResourceLocation id) {
         return new MBDRecipe(type, id, Map.of(), Map.of(), List.of(), new CompoundTag(), 20, false, false, 0);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void addProxyType(MBDRecipeType target, RecipeType<?> source) {
-        try {
-            var field = MBDRecipeType.class.getDeclaredField("proxyRecipeTypes");
-            field.setAccessible(true);
-            ((List<RecipeType<?>>) field.get(target)).add(source);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("Unable to configure cyclic proxy test", e);
-        }
     }
 
     /**

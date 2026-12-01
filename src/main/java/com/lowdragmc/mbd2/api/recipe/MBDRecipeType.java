@@ -193,6 +193,10 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
         proxyRecipeTypes.addAll(Arrays.asList(proxyRecipes));
     }
 
+    void addProxyRecipeType(RecipeType<?> source) {
+        proxyRecipeTypes.add(source);
+    }
+
     /**
      * Loads builtin and proxy recipes for one or more recipe types.
      *
@@ -1125,7 +1129,7 @@ public class MBDRecipeType implements RecipeType<MBDRecipe>, ITagSerializable<Co
                         }
                     }}, recipeType -> Optional.ofNullable(ForgeRegistries.RECIPE_TYPES.getKey(recipeType)).map(Object::toString).orElse("missing")), false);
         proxyGroup.setAddDefault(() -> RecipeType.SMELTING);
-        proxyGroup.setOnAdd(proxyRecipeTypes::add);
+        proxyGroup.setOnAdd(this::addProxyRecipeType);
         proxyGroup.setOnRemove(proxyRecipeTypes::remove);
         proxyGroup.setOnUpdate(list -> {
             proxyRecipeTypes.clear();

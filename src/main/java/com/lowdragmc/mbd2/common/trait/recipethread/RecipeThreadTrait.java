@@ -236,7 +236,7 @@ public class RecipeThreadTrait implements ITrait, IEnhancedManaged {
         }
 
         while (extraThreads.size() < targetExtra) {
-            var lane = new ThreadedRecipeLogic(machine, extraThreads.size() + 1);
+            var lane = definition.createLane(machine, extraThreads.size() + 1);
             lane.getSyncStorage().init();
             extraThreads.add(lane);
             changed = true;

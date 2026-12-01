@@ -1,6 +1,5 @@
 package com.lowdragmc.mbd2.common;
 
-import com.lowdragmc.lowdraglib.Platform;
 import com.lowdragmc.lowdraglib.gui.factory.UIFactory;
 import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.block.ProxyPartBlock;
@@ -27,7 +26,6 @@ import com.lowdragmc.mbd2.integration.ae2.MEOutputScheduler;
 import com.lowdragmc.mbd2.integration.kubejs.events.MBDMachineRegistryEventJS;
 import com.lowdragmc.mbd2.integration.kubejs.events.MBDRecipeTypeRegistryEventJS;
 import com.lowdragmc.mbd2.integration.kubejs.events.MBDStartupEvents;
-import com.lowdragmc.mbd2.test.MBDTest;
 import com.lowdragmc.mbd2.utils.FileUtils;
 import dev.latvian.mods.kubejs.script.ScriptType;
 import lombok.Getter;
@@ -85,9 +83,6 @@ public class CommonProxy {
         MBD2.getLocation();
         IEventBus eventBus = FMLJavaModLoadingContext.get().getModEventBus();
         eventBus.register(this);
-        if (Platform.isDevEnv()) {
-            eventBus.register(new MBDTest());
-        }
         if (MBD2.isAE2InterfaceLogicAvailable()) {
             MEOutputScheduler.registerEvents();
         }

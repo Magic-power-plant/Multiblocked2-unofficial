@@ -94,18 +94,33 @@ configurations.configureEach {
 }
 
 println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
+sourceSets {
+    gameTest {
+        compileClasspath += main.output + main.compileClasspath
+    }
+}
+configurations.gameTestRuntimeClasspath {
+    extendsFrom configurations.runtimeClasspath
+    // Fusion initializes client render types on the dedicated GameTest server.
+    exclude group: 'curse.maven', module: 'fusion-connected-textures-854949'
+}
+tasks.named('processGameTestResources') {
+    // Forge discovers one exploded mod containing the production classes and test fixtures.
+    from sourceSets.main.output
+}
+
 minecraft {
     mappings channel: mapping_channel, version: mapping_version
     accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
     copyIdeResources = true
     runs {
-        configureEach {
+        configureEach { run ->
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'debug'
             mods {
                 "${mod_id}" {
-                    source sourceSets.main
+                    source(run.name == 'gameTestServer' ? sourceSets.gameTest : sourceSets.main)
                 }
             }
         }
@@ -122,6 +137,7 @@ minecraft {
         }
 
         gameTestServer {
+            workingDirectory layout.buildDirectory.dir('gameTest').get().asFile
             property 'forge.enabledGameTestNamespaces', mod_id
         }
 

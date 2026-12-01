@@ -96,6 +96,10 @@ public class RecipeThreadTraitDefinition extends TraitDefinition implements IUIP
         return new RecipeThreadTrait(machine, this);
     }
 
+    ThreadedRecipeLogic createLane(MBDMachine machine, int threadId) {
+        return new ThreadedRecipeLogic(machine, threadId);
+    }
+
     /**
      * Builds the reusable UI template showing one row for each logical recipe lane.
      *

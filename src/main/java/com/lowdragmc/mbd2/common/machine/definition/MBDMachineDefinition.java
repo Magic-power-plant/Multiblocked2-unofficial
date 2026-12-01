@@ -37,6 +37,7 @@ import com.lowdragmc.mbd2.integration.rei.MBDRecipeTypeDisplayCategory;
 import com.lowdragmc.mbd2.utils.UIResourceRendererContext;
 import com.lowdragmc.mbd2.utils.WidgetUtils;
 import dev.emi.emi.api.EmiApi;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
@@ -182,6 +183,7 @@ public class MBDMachineDefinition implements ValidatableDefinition, IConfigurabl
     @Nullable
     private File projectFile;
     private Block block;
+    @Setter(AccessLevel.PACKAGE)
     private Item item;
     private BlockEntityType<?> blockEntityType;
     private IRenderer blockRenderer;

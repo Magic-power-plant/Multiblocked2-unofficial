@@ -28,10 +28,10 @@ class RecipeCapabilityTraitDefinitionTest {
     }
 
     @Test
-    void recipeGroupIsRuntimeInstanceState() throws NoSuchFieldException {
-        Field traitField = RecipeCapabilityTrait.class.getDeclaredField("recipeGroup");
-        assertNotNull(traitField.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.Persisted.class));
-        assertNotNull(traitField.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced.class));
+    void recipeGroupIsRuntimeInstanceState() {
+        var key = new TestTrait(null, new TestDefinition()).getFieldHolder().getSyncedFieldIndex("recipeGroup");
+        assertTrue(key.isPersist());
+        assertTrue(key.isDestSync());
     }
 
     @Test
@@ -46,11 +46,11 @@ class RecipeCapabilityTraitDefinitionTest {
     }
 
     @Test
-    void handlerIOIsPersistedRuntimeInstanceState() throws NoSuchFieldException {
-        Field handlerIO = RecipeCapabilityTrait.class.getDeclaredField("handlerIO");
-        assertNotNull(handlerIO.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.Persisted.class));
-        assertNotNull(handlerIO.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.DescSynced.class));
-        assertNotNull(handlerIO.getAnnotation(com.lowdragmc.lowdraglib.syncdata.annotation.DropSaved.class));
+    void handlerIOIsPersistedRuntimeInstanceState() {
+        var key = new TestTrait(null, new TestDefinition()).getFieldHolder().getSyncedFieldIndex("handlerIO");
+        assertTrue(key.isPersist());
+        assertTrue(key.isDestSync());
+        assertTrue(key.isDrop());
     }
 
     @Test
