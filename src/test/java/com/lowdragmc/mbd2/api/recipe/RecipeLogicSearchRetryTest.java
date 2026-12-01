@@ -6,7 +6,6 @@ import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import com.lowdragmc.mbd2.api.capability.recipe.IRecipeHandler;
 import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.machine.IMachine;
-import com.lowdragmc.mbd2.config.ConfigHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -25,37 +24,25 @@ class RecipeLogicSearchRetryTest {
 
     @Test
     void consumesDetachedSearchResultsWithoutCallingLiveSearch() {
-        boolean previous = ConfigHolder.asyncRecipeSearching;
-        try {
-            ConfigHolder.asyncRecipeSearching = true;
-            var logic = new SearchProbeLogic(new ProbeMachine()) {
-                @Override
-                protected Supplier<List<MBDRecipe>> captureSearchTask() {
-                    return List::of;
-                }
-            };
-            logic.findAndHandleRecipe();
-            assertTrue(logic.completableFuture.join().isEmpty());
-            logic.findAndHandleRecipe();
-            assertNull(logic.completableFuture);
-            assertEquals(0, ((SearchProbeLogic) logic).searchCount);
-        } finally {
-            ConfigHolder.asyncRecipeSearching = previous;
-        }
+        var logic = new SearchProbeLogic(new ProbeMachine()) {
+            @Override
+            protected Supplier<List<MBDRecipe>> captureSearchTask() {
+                return List::of;
+            }
+        };
+        logic.findAndHandleRecipe();
+        assertTrue(logic.completableFuture.join().isEmpty());
+        logic.findAndHandleRecipe();
+        assertNull(logic.completableFuture);
+        assertEquals(0, ((SearchProbeLogic) logic).searchCount);
     }
 
     @Test
-    void enablingAsyncOnExistingConfigsStillRunsLiveHandlerSearchInline() {
-        boolean previous = ConfigHolder.asyncRecipeSearching;
-        try {
-            ConfigHolder.asyncRecipeSearching = true;
-            var logic = new SearchProbeLogic(new ProbeMachine());
-            logic.findAndHandleRecipe();
-            assertEquals(1, logic.searchCount);
-            assertNull(logic.completableFuture);
-        } finally {
-            ConfigHolder.asyncRecipeSearching = previous;
-        }
+    void builtInLogicRunsLiveHandlerSearchInline() {
+        var logic = new SearchProbeLogic(new ProbeMachine());
+        logic.findAndHandleRecipe();
+        assertEquals(1, logic.searchCount);
+        assertNull(logic.completableFuture);
     }
 
     @Test
@@ -76,40 +63,34 @@ class RecipeLogicSearchRetryTest {
 
     @Test
     void failedSearchWaitsTwentyTicksBeforeRetryingAndThenRestoresNormalPolling() {
-        boolean previousAsyncSearching = ConfigHolder.asyncRecipeSearching;
-        ConfigHolder.asyncRecipeSearching = false;
-        try {
-            var machine = new ProbeMachine();
-            var logic = new SearchProbeLogic(machine);
-            machine.recipeLogic = logic;
-            logic.completableFuture = CompletableFuture.failedFuture(new IllegalStateException("expected test failure"));
+        var machine = new ProbeMachine();
+        var logic = new SearchProbeLogic(machine);
+        machine.recipeLogic = logic;
+        logic.completableFuture = CompletableFuture.failedFuture(new IllegalStateException("expected test failure"));
 
-            logic.findAndHandleRecipe();
+        logic.findAndHandleRecipe();
 
-            assertNull(logic.completableFuture, "a failed future must not be replaced immediately");
-            assertEquals(0, logic.searchCount);
+        assertNull(logic.completableFuture, "a failed future must not be replaced immediately");
+        assertEquals(0, logic.searchCount);
 
-            for (int tick = 1; tick < 20; tick++) {
-                machine.timer = tick;
-                logic.serverTick();
-            }
-            assertEquals(0, logic.searchCount, "ticks 1 through 19 must remain in backoff");
-
-            machine.timer = 20;
+        for (int tick = 1; tick < 20; tick++) {
+            machine.timer = tick;
             logic.serverTick();
-            assertEquals(1, logic.searchCount, "the first retry must run exactly when the 20-tick backoff expires");
-
-            for (int tick = 21; tick < 25; tick++) {
-                machine.timer = tick;
-                logic.serverTick();
-            }
-            assertEquals(1, logic.searchCount);
-            machine.timer = 25;
-            logic.serverTick();
-            assertEquals(2, logic.searchCount, "a successful retry must restore the normal five-tick polling cadence");
-        } finally {
-            ConfigHolder.asyncRecipeSearching = previousAsyncSearching;
         }
+        assertEquals(0, logic.searchCount, "ticks 1 through 19 must remain in backoff");
+
+        machine.timer = 20;
+        logic.serverTick();
+        assertEquals(1, logic.searchCount, "the first retry must run exactly when the 20-tick backoff expires");
+
+        for (int tick = 21; tick < 25; tick++) {
+            machine.timer = tick;
+            logic.serverTick();
+        }
+        assertEquals(1, logic.searchCount);
+        machine.timer = 25;
+        logic.serverTick();
+        assertEquals(2, logic.searchCount, "a successful retry must restore the normal five-tick polling cadence");
     }
 
     private static class SearchProbeLogic extends RecipeLogic {

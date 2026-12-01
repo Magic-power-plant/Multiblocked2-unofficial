@@ -197,7 +197,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
                 List<Content> contentsCopy = new ArrayList<>();
                 for (Content content : contentList) {
                     if (deep) {
-                        contentsCopy.add(content.deepCopy(cap, modifier));
+                        contentsCopy.add(content.deepCopy(cap, modifier, scaleNonConsumable));
                     } else {
                         contentsCopy.add(content.copy(cap, modifier, scaleNonConsumable));
                     }
@@ -226,11 +226,18 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @return recipe copy with independent input/output content and editable conditions
      */
     public MBDRecipe deepCopied(ResourceLocation id) {
+        return deepCopied(id, null, null);
+    }
+
+    /** Copies both sides, applying each non-null modifier to its side while preserving duration. */
+    public MBDRecipe deepCopied(ResourceLocation id, @Nullable ContentModifier inputModifier, @Nullable ContentModifier outputModifier) {
         var copiedConditions = new ArrayList<RecipeCondition>(conditions.size());
         for (var condition : conditions) {
             copiedConditions.add(condition.copy());
         }
-        return new MBDRecipe(recipeType, id, copyContents(inputs, true, null), copyContents(outputs, true, null), copiedConditions, data, duration, isFuel, isXEIHidden, priority, recipeGroup, isForceParallelCatalyst);
+        return new MBDRecipe(recipeType, id, copyContents(inputs, true, inputModifier, isForceParallelCatalyst),
+                copyContents(outputs, true, outputModifier), copiedConditions, data.copy(), duration,
+                isFuel, isXEIHidden, priority, recipeGroup, isForceParallelCatalyst);
     }
 
     /**
@@ -244,7 +251,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
     }
 
     /**
-     * Creates a modified shallow copy and applies the modifier to content and
+     * Creates an independent copy and applies the modifier to content and
      * duration.
      *
      * @param modifier amount modifier used by content copy and duration scaling
@@ -255,7 +262,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
     }
 
     /**
-     * Creates a modified shallow copy for both input and output content.
+     * Creates an independent copy with modified input and output content.
      *
      * @param modifier       amount modifier used by copied content
      * @param modifyDuration {@code true} to apply the modifier to duration
@@ -266,7 +273,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
     }
 
     /**
-     * Creates a modified shallow copy for selected IO content.
+     * Creates an independent recipe copy and scales the selected IO content.
      *
      * <p>Business goal: scale recipes for parallel processing without changing
      * unrelated content sides. Side effects: invokes the modifier for copied
@@ -275,14 +282,12 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @param modifier       amount modifier used by copied content
      * @param modifyDuration {@code true} to scale duration through the modifier
      * @param io             side to modify; {@link IO#IN}, {@link IO#OUT}, or
-     *                       {@link IO#BOTH}. Other values leave both maps shared as-is.
+     *                       {@link IO#BOTH}. Other values keep the original amounts.
      * @return recipe copy with selected content maps copied and modified
      */
     public MBDRecipe copy(ContentModifier modifier, boolean modifyDuration, IO io) {
-        var copied = new MBDRecipe(recipeType, id,
-                (io == IO.BOTH || io == IO.IN) ? copyContents(inputs, false, modifier, isForceParallelCatalyst) : inputs,
-                (io == IO.BOTH || io == IO.OUT) ? copyContents(outputs, false, modifier) : outputs,
-                conditions, data, duration, isFuel, isXEIHidden, priority, recipeGroup, isForceParallelCatalyst);
+        var copied = deepCopied(id, io == IO.BOTH || io == IO.IN ? modifier : null,
+                io == IO.BOTH || io == IO.OUT ? modifier : null);
         if (modifyDuration) {
             copied.duration = modifier.apply(this.duration).intValue();
         }
@@ -582,9 +587,10 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
                 content = Collections.unmodifiableList(content);
             }
 
-            var result = handlerContentsInternal(io, io, capabilityProxies, capability, used, content, contentSlot, content, contentSlot, true, recipeGroupContext);
+            var searchSlots = new HashMap<>(contentSlot);
+            var result = handlerContentsInternal(io, io, capabilityProxies, capability, used, content, contentSlot, content, searchSlots, true, recipeGroupContext);
             if (result.getA() == null && result.getB().isEmpty()) continue;
-            result = handlerContentsInternal(IO.BOTH, io, capabilityProxies, capability, used, result.getA(), result.getB(), content, contentSlot, true, recipeGroupContext);
+            result = handlerContentsInternal(IO.BOTH, io, capabilityProxies, capability, used, result.getA(), result.getB(), content, searchSlots, true, recipeGroupContext);
 
             if (result.getA() != null || !result.getB().isEmpty()) {
                 var expectingRate = 0f;
@@ -686,9 +692,9 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * Applies selected content to matching capability handlers.
      *
      * <p>Input handling first finds a compatible recipe group by simulation,
-     * then executes against that same group. Output handling executes without a
-     * recipe group context. Side effects are the actual handler mutations for
-     * the selected content.</p>
+     * then executes against that same group. Both sides roll their transfers once
+     * and simulate every selected capability before the first write. Handlers
+     * that diverge during execution can still leave partial transfers.</p>
      *
      * @param perTick  {@code true} to handle per-tick content only
      * @param io       side to handle; should be {@link IO#IN} or {@link IO#OUT}
@@ -697,6 +703,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * @return {@code true} when all selected content was handled
      */
     public boolean handleRecipe(boolean perTick, IO io, IRecipeCapabilityHolder holder, Map<RecipeCapability<?>, List<Content>> contents) {
+        if (io != IO.IN && io != IO.OUT) return false;
         Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> capabilityProxies = holder.getRecipeCapabilitiesProxy();
         if (io == IO.IN) {
             for (var recipeGroupContext : getInputRecipeGroupContexts(capabilityProxies, contents)) {
@@ -712,9 +719,9 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
     private boolean handleRecipe(boolean perTick, IO io, IRecipeCapabilityHolder holder,
                                  Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> capabilityProxies,
                                  Map<RecipeCapability<?>, List<Content>> contents, @Nullable RecipeGroupMatchContext recipeGroupContext) {
+        List<CapabilityTransfer> transfers = new ArrayList<>();
         for (Map.Entry<RecipeCapability<?>, List<Content>> entry : contents.entrySet()) {
             RecipeCapability capability = entry.getKey();
-            Set<IRecipeHandler<?>> used = needsUsedHandlerSet(capabilityProxies, io, capability) ? new HashSet<>() : null;
             List content = new ArrayList<>(entry.getValue().size());
             Map<String, List> contentSlot = new HashMap<>();
             List contentSearch = new ArrayList<>(entry.getValue().size());
@@ -738,27 +745,38 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
                     if (cont.slotName.isEmpty()) {
                         content.add(capability.copyContent(selectedContent));
                     } else {
-                        contentSlot.computeIfAbsent(cont.slotName, s -> new ArrayList<>()).add(selectedContent);
+                        contentSlot.computeIfAbsent(cont.slotName, s -> new ArrayList<>()).add(capability.copyContent(selectedContent));
                     }
                 }
             }
             if (content.isEmpty() && contentSlot.isEmpty()) continue;
-            if (content.isEmpty()) {
-                content = null;
-            } else {
-                content = Collections.unmodifiableList(content);
-            }
-
-            var result = handlerContentsInternal(io, io, capabilityProxies, capability, used, content, contentSlot, contentSearch, contentSlotSearch, false, recipeGroupContext);
-            if (result.getA() == null && result.getB().isEmpty()) continue;
-            result = handlerContentsInternal(IO.BOTH, io, capabilityProxies, capability, used, result.getA(), result.getB(), contentSearch, contentSlotSearch, false, recipeGroupContext);
-
-            if (result.getA() != null || !result.getB().isEmpty()) {
-                MBD2.LOGGER.warn("io error while handling a recipe {} outputs. holder: {}", id, holder);
+            var transfer = new CapabilityTransfer(capability, content.isEmpty() ? null : List.copyOf(content),
+                    contentSlot, contentSearch, contentSlotSearch);
+            if (!transfer(io, capabilityProxies, transfer, true, recipeGroupContext)) return false;
+            transfers.add(transfer);
+        }
+        for (var transfer : transfers) {
+            if (!transfer(io, capabilityProxies, transfer, false, recipeGroupContext)) {
+                MBD2.LOGGER.warn("Handler failed after simulation for recipe {} ({} {}), holder: {}", id, io, transfer.capability.name, holder);
                 return false;
             }
         }
         return true;
+    }
+
+    private record CapabilityTransfer(RecipeCapability<?> capability, @Nullable List content, Map<String, List> slots,
+                                      List searchContent, Map<String, List> searchSlots) {}
+
+    private boolean transfer(IO io, Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> proxies,
+                             CapabilityTransfer transfer, boolean simulate, @Nullable RecipeGroupMatchContext group) {
+        var capability = transfer.capability;
+        Set<IRecipeHandler<?>> used = needsUsedHandlerSet(proxies, io, capability) ? new HashSet<>() : null;
+        var remaining = handlerContentsInternal(io, io, proxies, capability, used, transfer.content,
+                new HashMap<>(transfer.slots), transfer.searchContent, transfer.searchSlots, simulate, group);
+        if (remaining.getA() == null && remaining.getB().isEmpty()) return true;
+        remaining = handlerContentsInternal(IO.BOTH, io, proxies, capability, used, remaining.getA(), remaining.getB(),
+                transfer.searchContent, transfer.searchSlots, simulate, group);
+        return remaining.getA() == null && remaining.getB().isEmpty();
     }
 
     /**
@@ -833,38 +851,16 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
             for (IRecipeHandler<?> handler : handlers) {
                 if (recipeGroupContext != null && !recipeGroupContext.isCompatible(handler)) continue;
                 if (!handler.isDistinct()) continue;
-                var slotNames = handler.getSlotNames();
-                var result = handleRecipeWithGroup(handler, io, contentSearch, null, true, recipeGroupContext);
-                if (result == null) {
-                    // check distinct slot handler
-                    if (slotNames.containsAll(contentSlotSearch.keySet())) {
-                        boolean success = true;
-                        for (var entry : contentSlotSearch.entrySet()) {
-                            List<?> left = handleRecipeWithGroup(handler, io, entry.getValue(), entry.getKey(), true, recipeGroupContext);
-                            if (left != null) {
-                                success = false;
-                                break;
-                            }
-                        }
-                        if (success) {
-                            if (!simulate) {
-                                for (var entry : contentSlot.entrySet()) {
-                                    handleRecipeWithGroup(handler, io, entry.getValue(), entry.getKey(), false, recipeGroupContext);
-                                }
-                            }
-                            contentSlot.clear();
-                        }
-                    }
-                    if (contentSlot.isEmpty()) {
-                        if (!simulate) {
-                            handleRecipeWithGroup(handler, io, content, null, false, recipeGroupContext);
-                        }
-                        content = null;
-                    }
-                }
-                if (content == null && contentSlot.isEmpty()) {
-                    break;
-                }
+                if (used != null && !used.add(handler)) continue;
+                if (!handler.getSlotNames().containsAll(contentSlotSearch.keySet())) continue;
+                if (contentSearch != null && !contentSearch.isEmpty() &&
+                        handleRecipeWithGroup(handler, io, contentSearch, null, true, recipeGroupContext) != null) continue;
+                if (contentSlotSearch.entrySet().stream().anyMatch(entry -> handleRecipeWithGroup(handler, io,
+                        entry.getValue(), entry.getKey(), true, recipeGroupContext) != null)) continue;
+
+                handleNamedSlots(handler, io, contentSlot, simulate, recipeGroupContext);
+                if (content != null) content = handleRecipeWithGroup(handler, io, content, null, simulate, recipeGroupContext);
+                return new Tuple<>(content, contentSlot);
             }
             if (content != null || !contentSlot.isEmpty()) {
                 // handle undistinct later
@@ -877,24 +873,26 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
                     if (content != null) {
                         content = handleRecipeWithGroup(proxy, io, content, null, simulate, recipeGroupContext);
                     }
-                    var slotNames = proxy.getSlotNames();
-                    if (!slotNames.isEmpty()) {
-                        Iterator<String> iterator = contentSlot.keySet().iterator();
-                        while (iterator.hasNext()) {
-                            String key = iterator.next();
-                            if (slotNames.contains(key)) {
-                                List<?> left = handleRecipeWithGroup(proxy, io, contentSlot.get(key), key, simulate, recipeGroupContext);
-                                if (left == null) {
-                                    iterator.remove();
-                                }
-                            }
-                        }
-                    }
+                    handleNamedSlots(proxy, io, contentSlot, simulate, recipeGroupContext);
                     if (content == null && contentSlot.isEmpty()) break;
                 }
             }
         }
         return new Tuple<>(content, contentSlot);
+    }
+
+    private void handleNamedSlots(IRecipeHandler<?> handler, IO io, Map<String, List> slots, boolean simulate,
+                                  @Nullable RecipeGroupMatchContext group) {
+        if (slots.isEmpty()) return;
+        var slotNames = handler.getSlotNames();
+        var iterator = slots.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var slot = iterator.next();
+            if (!slotNames.contains(slot.getKey())) continue;
+            var remaining = handleRecipeWithGroup(handler, io, slot.getValue(), slot.getKey(), simulate, group);
+            if (remaining == null) iterator.remove();
+            else slot.setValue(remaining);
+        }
     }
 
     private static boolean needsUsedHandlerSet(Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> capabilityProxies,
@@ -1146,7 +1144,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * <p>Business goal: scale recipe content up to the largest valid parallel
      * amount within a configured limit. The search simulates recipe and tick
      * matching only; it does not consume resources. Recipes whose inputs are all
-     * marked non-scaling are returned unchanged.</p>
+     * marked non-scaling keep their configured amounts.</p>
      *
      * @param recipeCapabilityHolder holder used to simulate available resources
      * @param recipe                 source recipe to scale
@@ -1158,11 +1156,14 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
      * {@code [1, maxParallel]}
      */
     public static Pair<MBDRecipe, Integer> accurateParallel(IRecipeCapabilityHolder recipeCapabilityHolder, @Nonnull MBDRecipe recipe, int maxParallel, boolean modifyDuration) {
-        if (maxParallel == 1 || recipe.hasOnlyNonScalingInputsForAutomaticParallel()) {
+        if (maxParallel <= 1) {
             return Pair.of(recipe, 1);
         }
+        if (recipe.hasOnlyNonScalingInputsForAutomaticParallel()) {
+            return Pair.of(recipe.deepCopied(recipe.id), 1);
+        }
         var parallel = tryParallel(recipeCapabilityHolder, recipe, 1, maxParallel, modifyDuration);
-        return parallel == null ? Pair.of(recipe, 1) : parallel;
+        return parallel == null ? Pair.of(recipe.deepCopied(recipe.id), 1) : parallel;
     }
 
     private boolean hasOnlyNonScalingInputsForAutomaticParallel() {
@@ -1182,7 +1183,7 @@ public class MBDRecipe implements net.minecraft.world.item.crafting.Recipe<Conta
     private static Pair<MBDRecipe, Integer> tryParallel(IRecipeCapabilityHolder recipeCapabilityHolder, MBDRecipe original, int min, int max, boolean modifyDuration) {
         if (min > max) return null;
 
-        int mid = (min + max) / 2;
+        int mid = min + (max - min) / 2;
 
         var copied = original.copy(ContentModifier.multiplier(mid), modifyDuration);
         if (!copied.matchRecipe(recipeCapabilityHolder).isSuccess() || !copied.matchTickRecipe(recipeCapabilityHolder).isSuccess()) {

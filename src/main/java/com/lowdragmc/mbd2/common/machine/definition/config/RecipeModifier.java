@@ -15,7 +15,6 @@ import com.lowdragmc.mbd2.api.recipe.RecipeLogic;
 import com.lowdragmc.mbd2.api.recipe.content.ContentModifier;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.data.OptionalRecipeReferences;
-import com.mojang.datafixers.util.Pair;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -234,36 +233,29 @@ public class RecipeModifier implements IConfigurable, IPersistedSerializable {
          */
         public @Nonnull MBDRecipe applyModifiers(RecipeLogic recipeLogic, @Nonnull MBDRecipe recipe) {
             if (recipeModifiers.isEmpty()) return recipe;
-            var contentModifiers = new ArrayList<Pair<ContentModifier, IO>>();
-            var durationModifiers = new ArrayList<ContentModifier>();
+            var input = ContentModifier.IDENTITY;
+            var output = ContentModifier.IDENTITY;
+            var duration = ContentModifier.IDENTITY;
 
             for (var modifier : recipeModifiers) {
-                if (checkConditions(recipeLogic, recipe, modifier)) {
-                    if (!modifier.contentModifier.isIdentity() && modifier.targetContent != IO.NONE) {
-                        contentModifiers.add(Pair.of(modifier.contentModifier, modifier.targetContent));
+                if (!checkConditions(recipeLogic, recipe, modifier)) continue;
+                if (!modifier.contentModifier.isIdentity()) {
+                    if (modifier.targetContent == IO.IN || modifier.targetContent == IO.BOTH) {
+                        input = input.merge(modifier.contentModifier);
                     }
-                    if (!modifier.durationModifier.isIdentity()) {
-                        durationModifiers.add(modifier.durationModifier);
+                    if (modifier.targetContent == IO.OUT || modifier.targetContent == IO.BOTH) {
+                        output = output.merge(modifier.contentModifier);
                     }
                 }
-            }
-            if (!contentModifiers.isEmpty()) {
-                var inputModifiers = contentModifiers.stream().filter(pair -> pair.getSecond() == IO.IN || pair.getSecond() == IO.BOTH).map(Pair::getFirst).toList();
-                var outputModifiers = contentModifiers.stream().filter(pair -> pair.getSecond() == IO.OUT || pair.getSecond() == IO.BOTH).map(Pair::getFirst).toList();
-                if (!inputModifiers.isEmpty()) {
-                    recipe = recipe.copy(inputModifiers.stream().reduce(ContentModifier.IDENTITY, ContentModifier::merge), false, IO.IN);
-                }
-                if (!outputModifiers.isEmpty()) {
-                    recipe = recipe.copy(outputModifiers.stream().reduce(ContentModifier.IDENTITY, ContentModifier::merge), false, IO.OUT);
+                if (!modifier.durationModifier.isIdentity()) {
+                    duration = duration.merge(modifier.durationModifier);
                 }
             }
-            if (!durationModifiers.isEmpty()) {
-                if (contentModifiers.isEmpty()) {
-                    recipe = recipe.copy();
-                }
-                recipe.duration = durationModifiers.stream().reduce(ContentModifier.IDENTITY, ContentModifier::merge).apply(recipe.duration).intValue();
-            }
-            return recipe;
+            if (input == ContentModifier.IDENTITY && output == ContentModifier.IDENTITY && duration == ContentModifier.IDENTITY) return recipe;
+            var copy = recipe.deepCopied(recipe.id, input == ContentModifier.IDENTITY ? null : input,
+                    output == ContentModifier.IDENTITY ? null : output);
+            if (duration != ContentModifier.IDENTITY) copy.duration = duration.apply(recipe.duration).intValue();
+            return copy;
         }
 
         /**

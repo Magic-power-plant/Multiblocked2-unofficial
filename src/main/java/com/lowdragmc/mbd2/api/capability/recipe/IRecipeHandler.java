@@ -17,10 +17,8 @@ import java.util.stream.Collectors;
  * through one or more handlers until all content is satisfied. Implementations
  * must treat {@code simulate=true} as a no-commit check and should only mutate
  * inventories, tanks, energy stores, worlds, or internal counters when
- * {@code simulate=false}. Calls normally happen on the logical server thread,
- * but recipe search may simulate handlers from background threads when async
- * search is enabled; implementations that are not thread-safe should make
- * simulation read-only and externally synchronized.</p>
+ * {@code simulate=false}. Recipe logic matches and handles live capabilities
+ * on the logical server thread.</p>
  */
 public interface IRecipeHandler<K> {
 

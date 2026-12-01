@@ -59,7 +59,7 @@ public abstract class RecipeCapability<T> {
      * @return modified deep copy
      */
     public final T deepCopyContent(Object content, ContentModifier modifier) {
-        return serializer.copyWithModifier(deepCopyContent(content), modifier);
+        return copyWithModifier(deepCopyContent(content), modifier);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.lowdragmc.mbd2.gametest;
 
+import com.google.gson.JsonObject;
 import com.lowdragmc.mbd2.MBD2;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipe;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeBuilder;
@@ -8,6 +9,7 @@ import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.event.MBDRegistryEvent;
 import com.lowdragmc.mbd2.core.mixins.RecipeManagerAccessor;
+import com.lowdragmc.mbd2.integration.kubejs.events.MBDRecipeTypeRegistryEventJS;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GlobalTestReporter;
@@ -44,6 +46,27 @@ public class RecipeManagerGameTest {
         var builtIn = recipe("builtin", 0);
         TYPE.getBuiltinRecipes().put(builtIn.id, builtIn);
         event.register(TYPE);
+        var scriptEvent = new MBDRecipeTypeRegistryEventJS();
+        scriptEvent.createRecipeType(MBD2.id("gametest_script_type"));
+        var removed = MBD2.id("gametest_removed_type");
+        event.register(new MBDRecipeType(removed));
+        scriptEvent.removeRecipeType(removed);
+    }
+
+    @GameTest(template = "empty")
+    public static void publishesFinalScriptTypes(GameTestHelper helper) {
+        var id = MBD2.id("gametest_script_type");
+        var type = MBDRegistries.RECIPE_TYPES.get(id);
+        helper.assertTrue(type != null && ForgeRegistries.RECIPE_TYPES.getValue(id) == type, "Missing script type " + id);
+        var serializer = ForgeRegistries.RECIPE_SERIALIZERS.getValue(id);
+        helper.assertTrue(serializer instanceof MBDRecipeSerializer, "Missing script serializer " + id);
+        var json = new JsonObject();
+        json.addProperty("type", id.toString());
+        helper.assertTrue(serializer.fromJson(MBD2.id("script_recipe"), json).getType() == type, "Incorrect decoded type");
+        var removed = MBD2.id("gametest_removed_type");
+        helper.assertTrue(!ForgeRegistries.RECIPE_TYPES.containsKey(removed) && !ForgeRegistries.RECIPE_SERIALIZERS.containsKey(removed),
+                "Removed type was published to Forge");
+        helper.succeed();
     }
 
     @GameTest(template = "empty")

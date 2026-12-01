@@ -6,7 +6,6 @@ import com.lowdragmc.mbd2.api.block.ProxyPartBlock;
 import com.lowdragmc.mbd2.api.blockentity.ProxyPartBlockEntity;
 import com.lowdragmc.mbd2.api.capability.MBDCapabilities;
 import com.lowdragmc.mbd2.api.recipe.MBDRecipeSerializer;
-import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.recipe.ingredient.SizedIngredient;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.data.MBDMachineDefinitionTypes;
@@ -87,7 +86,6 @@ public class CommonProxy {
             MEOutputScheduler.registerEvents();
         }
         MBD2Network.init();
-        ForgeRegistries.RECIPE_SERIALIZERS.register("mbd_recipe_serializer", MBDRecipeSerializer.SERIALIZER);
         // Register our mod's ForgeConfigSpec so that Forge can create and load the config file for us
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, ConfigHolder.SPEC);
         // Register UI Factory
@@ -291,6 +289,16 @@ public class CommonProxy {
      */
     @SubscribeEvent
     public void register(RegisterEvent event) {
+        // Publish the final definitions after project, addon and KubeJS registration (including removals).
+        event.register(ForgeRegistries.RECIPE_TYPES.getRegistryKey(), helper ->
+                MBDRegistries.RECIPE_TYPES.registry().forEach(helper::register));
+        event.register(ForgeRegistries.RECIPE_SERIALIZERS.getRegistryKey(), helper -> {
+            var sharedSerializerId = MBD2.id("mbd_recipe_serializer");
+            helper.register(sharedSerializerId, MBDRecipeSerializer.SERIALIZER);
+            for (var id : MBDRegistries.RECIPE_TYPES.keys()) {
+                if (!id.equals(sharedSerializerId)) helper.register(id, new MBDRecipeSerializer());
+            }
+        });
         MBDRegistries.FAKE_MACHINE().onRegistry(event);
         MBDRegistries.MACHINE_DEFINITIONS.forEach((definition) -> definition.onRegistry(event));
         // register items

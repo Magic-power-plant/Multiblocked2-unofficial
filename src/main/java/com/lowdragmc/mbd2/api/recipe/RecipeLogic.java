@@ -13,7 +13,6 @@ import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import com.lowdragmc.mbd2.api.machine.IMachine;
 import com.lowdragmc.mbd2.common.machine.MBDMachine;
 import com.lowdragmc.mbd2.common.trait.item.ItemSlotCapabilityTrait;
-import com.lowdragmc.mbd2.config.ConfigHolder;
 import com.lowdragmc.mbd2.common.trait.recipethread.RecipeThreadTraitDefinition;
 import com.mojang.logging.LogUtils;
 import lombok.Getter;
@@ -630,7 +629,7 @@ public class RecipeLogic implements IEnhancedManaged {
      * Finds a valid recipe and sets it up when the machine is idle or dirty.
      *
      * <p>Business goal: reuse a previously valid recipe when possible, otherwise
-     * search synchronously or asynchronously depending on config. Side effects:
+     * search on the server thread unless the logic supplies a detached task. Side effects:
      * clears active recipe references before searching, may start/cancel/consume
      * async search futures, fills {@link #lastFailedMatches}, calls
      * {@link #setupRecipe(MBDRecipe)}, and resets {@link #recipeDirty}.</p>
@@ -652,7 +651,7 @@ public class RecipeLogic implements IEnhancedManaged {
             lastRecipe = null;
             lastOriginRecipe = null;
             if (completableFuture == null) {
-                var snapshot = ConfigHolder.asyncRecipeSearching ? captureSearchTask() : null;
+                var snapshot = captureSearchTask();
                 if (snapshot != null) {
                     completableFuture = CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("Searching recipes", snapshot), Util.backgroundExecutor());
                 } else {
@@ -775,11 +774,9 @@ public class RecipeLogic implements IEnhancedManaged {
     public MBDRecipe.ActionResult handleTickRecipe(MBDRecipe recipe) {
         if (recipe.hasTick()) {
             var result = recipe.matchTickRecipe(this.machine);
-            if (result.isSuccess()) {
-                recipe.handleTickRecipeIO(IO.IN, this.machine);
-                recipe.handleTickRecipeIO(IO.OUT, this.machine);
-            } else {
-                return result;
+            if (!result.isSuccess()) return result;
+            if (!recipe.handleTickRecipeIO(IO.IN, machine) || !recipe.handleTickRecipeIO(IO.OUT, machine)) {
+                return MBDRecipe.ActionResult.FAIL_NO_REASON;
             }
         }
         return MBDRecipe.ActionResult.SUCCESS;
@@ -826,9 +823,13 @@ public class RecipeLogic implements IEnhancedManaged {
                 setStatus(Status.WORKING);
                 progress = 0;
                 duration = recipe.duration;
+            } else {
+                recipe.postWorking(machine);
+                clearCycleProgress();
             }
         } else {
             recordFailureReason(Component.translatable("mbd2.recipe_logic.insufficient_fuel"));
+            clearCycleProgress();
         }
     }
 
@@ -1017,15 +1018,31 @@ public class RecipeLogic implements IEnhancedManaged {
      */
     public void onRecipeFinish() {
         if (lastRecipe != null) {
+            // Storage can change between setup and completion. Wait before firing completion hooks
+            // or consuming delayed inputs, so an ordinary full output can be retried safely.
+            var readiness = consumeInputsAfterWorking ? lastRecipe.matchRecipe(machine)
+                    : lastRecipe.matchRecipe(false, IO.OUT, machine, lastRecipe.outputs, false);
+            if (!readiness.isSuccess()) {
+                setWaiting(readiness.reason() == null ? null : readiness.reason().get());
+                return;
+            }
             machine.afterWorking();
             if (consumeInputsAfterWorking) {
                 var inputResult = lastRecipe.handleRecipeIOWithResult(IO.IN, this.machine);
                 consumeInputsAfterWorking = false;
+                if (!inputResult.success()) {
+                    lastRecipe.postWorking(machine);
+                    clearCycleProgress();
+                    return;
+                }
                 machine.onRecipeInputsConsumed(lastRecipe, inputResult.consumption(), true);
                 machine.onConsumeInputsAfterWorking(inputResult.consumption());
             }
             lastRecipe.postWorking(this.machine);
-            lastRecipe.handleRecipeIO(IO.OUT, this.machine);
+            if (!lastRecipe.handleRecipeIO(IO.OUT, this.machine)) {
+                clearCycleProgress();
+                return;
+            }
             machine.onRecipeFinish();
             if (machine.alwaysReSearchRecipe()) {
                 markLastRecipeDirty();
@@ -1051,11 +1068,15 @@ public class RecipeLogic implements IEnhancedManaged {
                     lastRecipe.checkConditions(this).isSuccess()) {
                 setupRecipe(lastRecipe);
             } else {
-                setStatus(Status.IDLE);
-                progress = 0;
-                duration = 0;
+                clearCycleProgress();
             }
         }
+    }
+
+    private void clearCycleProgress() {
+        setStatus(Status.IDLE);
+        progress = 0;
+        duration = 0;
     }
 
     /**

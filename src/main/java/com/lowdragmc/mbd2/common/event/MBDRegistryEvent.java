@@ -1,8 +1,6 @@
 package com.lowdragmc.mbd2.common.event;
 
 import com.lowdragmc.lowdraglib.LDLib;
-import com.lowdragmc.mbd2.api.recipe.MBDRecipeSerializer;
-import com.lowdragmc.mbd2.api.recipe.MBDRecipeType;
 import com.lowdragmc.mbd2.api.registry.MBDRegistries;
 import com.lowdragmc.mbd2.common.CommonProxy;
 import com.lowdragmc.mbd2.common.data.MBDMachineDefinitionTypes;
@@ -15,7 +13,6 @@ import com.lowdragmc.mbd2.common.trait.TraitDefinition;
 import net.minecraft.nbt.NbtIo;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.fml.event.IModBusEvent;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.DataInputStream;
 import java.io.File;
@@ -123,8 +120,7 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
     /**
      * Registration event for MBD recipe types.
      * <p>
-     * Registering a recipe type also registers the matching Forge recipe type
-     * and serializer under the recipe type's registry name.
+     * Forge publishes each retained type and its serializer during the corresponding RegisterEvent.
      */
     public static class MBDRecipeType extends MBDRegistryEvent {
         /**
@@ -133,8 +129,6 @@ public class MBDRegistryEvent extends Event implements IModBusEvent {
          * @param recipeType recipe type with a non-null registry name
          */
         public void register(com.lowdragmc.mbd2.api.recipe.MBDRecipeType recipeType) {
-            ForgeRegistries.RECIPE_TYPES.register(recipeType.getRegistryName(), recipeType);
-            ForgeRegistries.RECIPE_SERIALIZERS.register(recipeType.getRegistryName(), new MBDRecipeSerializer());
             MBDRegistries.RECIPE_TYPES.register(recipeType.getRegistryName(), recipeType);
         }
 

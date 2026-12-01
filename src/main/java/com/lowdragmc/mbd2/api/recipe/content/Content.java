@@ -233,17 +233,15 @@ public class Content {
      * @return deep-copied content wrapper
      */
     public Content deepCopy(RecipeCapability<?> capability, @Nullable ContentModifier modifier) {
-        if (modifier == null || chance == 0) {
-            Object copiedContent = capability.deepCopyContent(content);
-            long[] copiedRange = copyOutputRange(capability, copiedContent);
-            return new Content(copiedContent, perTick, chance, tierChanceBoost,
-                    copiedRange[0], copiedRange[1], slotName, uiName);
-        } else {
-            Object copiedContent = capability.deepCopyContent(content, modifier);
-            long[] copiedRange = copyOutputRange(capability, copiedContent);
-            return new Content(copiedContent, perTick, chance, tierChanceBoost,
-                    copiedRange[0], copiedRange[1], slotName, uiName);
-        }
+        return deepCopy(capability, modifier, false);
+    }
+
+    public Content deepCopy(RecipeCapability<?> capability, @Nullable ContentModifier modifier, boolean scaleNonConsumable) {
+        Object copiedContent = modifier != null && (chance != 0 || scaleNonConsumable)
+                ? capability.deepCopyContent(content, modifier) : capability.deepCopyContent(content);
+        long[] copiedRange = copyOutputRange(capability, copiedContent);
+        return new Content(copiedContent, perTick, chance, tierChanceBoost,
+                copiedRange[0], copiedRange[1], slotName, uiName);
     }
 
     /**

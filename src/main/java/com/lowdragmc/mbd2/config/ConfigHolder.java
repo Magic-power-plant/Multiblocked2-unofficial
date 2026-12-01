@@ -17,10 +17,6 @@ public class ConfigHolder {
 
     private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
 
-    private static final ForgeConfigSpec.BooleanValue ASYNC_RECIPE_SEARCHING = BUILDER
-            .comment("Allow asynchronous recipe searches for logic that supplies a detached search snapshot. Built-in logic matches live handlers on the server thread.")
-            .define("asyncRecipeSearching", false);
-
     private static final ForgeConfigSpec.BooleanValue USE_VBO = BUILDER
             .comment("Whether use vbo for preview page rendering.")
             .define("useVBO", true);
@@ -47,8 +43,6 @@ public class ConfigHolder {
 
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
-    public static boolean asyncRecipeSearching;
-
     public static boolean useVBO;
 
     public static int multiblockPreviewDuration;
@@ -64,7 +58,6 @@ public class ConfigHolder {
 
     @SubscribeEvent
     static void onLoad(final ModConfigEvent event) {
-        asyncRecipeSearching = ASYNC_RECIPE_SEARCHING.get();
         useVBO = USE_VBO.get();
         multiblockPreviewDuration = MULTIBLOCK_PREVIEW_DURATION.get();
         multiblockPatternErrorPosDuration = MULTIBLOCK_PATTERN_ERROR_DURATION.get();

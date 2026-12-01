@@ -6,6 +6,7 @@ import com.lowdragmc.mbd2.api.capability.recipe.IO;
 import com.lowdragmc.mbd2.api.capability.recipe.IRecipeHandler;
 import com.lowdragmc.mbd2.api.capability.recipe.RecipeCapability;
 import com.lowdragmc.mbd2.api.machine.IMachine;
+import com.lowdragmc.mbd2.common.capability.recipe.ForgeEnergyRecipeCapability;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -22,6 +23,58 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecipeLogicFailureReasonTest {
+
+    @Test
+    void blockedFinishRetriesBeforeConsumingDelayedInputsOrFiringCallbacks() {
+        var cap = ForgeEnergyRecipeCapability.CAP;
+        var handler = new IRecipeHandler<Integer>() {
+            boolean full = true;
+            int inputs, outputs;
+
+            @Override public RecipeCapability<Integer> getRecipeCapability() { return cap; }
+
+            @Override
+            public List<Integer> handleRecipeInner(IO io, MBDRecipe recipe, List<Integer> left, String slot, boolean simulate) {
+                if (io == IO.OUT && full) return left;
+                if (!simulate) {
+                    if (io == IO.IN) inputs += left.get(0);
+                    else outputs += left.get(0);
+                }
+                return null;
+            }
+        };
+        var machine = new ProbeMachine() {
+            int finishes, cleanups;
+            @Override public boolean alwaysReSearchRecipe() { return true; }
+            @Override public void onRecipeFinish() { finishes++; }
+            @Override public void afterWorking() { cleanups++; }
+            @Override public Table<IO, RecipeCapability<?>, List<IRecipeHandler<?>>> getRecipeCapabilitiesProxy() {
+                return ImmutableTable.of(IO.BOTH, cap, List.of(handler));
+            }
+        };
+        var recipe = TestRecipes.builder("blocked_finish").inputs(cap, 2).outputs(cap, 3).buildRawRecipe();
+        var logic = new RecipeLogic(machine);
+        machine.recipeLogic = logic;
+        logic.setLastRecipe(recipe);
+        logic.setStatus(RecipeLogic.Status.WORKING);
+        logic.setProgress(recipe.duration);
+        logic.setDuration(recipe.duration);
+        logic.setConsumeInputsAfterWorking(true);
+        logic.serverTick();
+        assertTrue(logic.isWaiting());
+        assertEquals(0, machine.cleanups);
+        assertEquals(0, machine.finishes);
+        assertEquals(0, handler.inputs);
+        assertEquals(0, handler.outputs);
+
+        handler.full = false;
+        logic.serverTick();
+        assertTrue(logic.isIdle());
+        assertEquals(1, machine.cleanups);
+        assertEquals(1, machine.finishes);
+        assertEquals(2, handler.inputs);
+        assertEquals(3, handler.outputs);
+    }
 
     @Test
     void noReasonFailureIsNotReportedAsSuccess() {
