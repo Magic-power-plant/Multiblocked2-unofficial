@@ -23,3 +23,5 @@ classes/
 /logs/
 __pycache__/
 docs/
+/scripts/
+/local-maven/
